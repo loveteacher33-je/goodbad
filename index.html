@@ -1,1840 +1,1198 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>스마트 학급 상벌점 관리 시스템</title>
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts: Noto Sans KR & Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
-    <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <style>
-        body {
-            font-family: 'Noto Sans KR', 'Inter', sans-serif;
-            background-color: #f1f5f9;
-            user-select: none; /* 터치 시 텍스트 드래그 방지 */
-            -webkit-tap-highlight-color: transparent;
-        }
-
-        /* 분할 막대 버튼 스타일 및 애니메이션 */
-        .split-bar-card {
-            transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.15s ease;
-        }
-        .split-bar-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-        }
-
-        .zone-merit {
-            background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
-            transition: all 0.15s ease;
-        }
-        .zone-merit:hover {
-            background: linear-gradient(135deg, #bae6fd 0%, #7dd3fc 100%);
-        }
-        .zone-merit:active {
-            background: #38bdf8;
-            transform: scale(0.98);
-        }
-
-        .zone-demerit {
-            background: linear-gradient(135deg, #ffedd5 0%, #fed7aa 100%);
-            transition: all 0.15s ease;
-        }
-        .zone-demerit:hover {
-            background: linear-gradient(135deg, #fed7aa 0%, #fdba74 100%);
-        }
-        .zone-demerit:active {
-            background: #fb923c;
-            transform: scale(0.98);
-        }
-
-        /* 점수 획득/감점 플로팅 애니메이션 */
-        @keyframes floatUp {
-            0% { opacity: 1; transform: translateY(0) scale(1); }
-            100% { opacity: 0; transform: translateY(-28px) scale(1.25); }
-        }
-        .floating-score {
-            position: absolute;
-            font-weight: 900;
-            pointer-events: none;
-            animation: floatUp 0.7s ease-out forwards;
-            z-index: 30;
-            text-shadow: 0 2px 4px rgba(255,255,255,0.8);
-        }
-
-        /* 단계 도달 반짝임 효과 */
-        @keyframes pulseBorder {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.4); }
-            50% { box-shadow: 0 0 0 6px rgba(234, 179, 8, 0); }
-        }
-        .goal-reached-glow {
-            animation: pulseBorder 2s infinite;
-        }
-
-        /* 커스텀 스크롤바 */
-        ::-webkit-scrollbar {
-            width: 8px;
-            height: 8px;
-        }
-        ::-webkit-scrollbar-track {
-            background: #f1f5f9;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #cbd5e1;
-            border-radius: 4px;
-        }
-        ::-webkit-scrollbar-thumb:hover {
-            background: #94a3b8;
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>학급 상벌점 실시간 관리 보드</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Firebase SDK (Compat 버전으로 단일 HTML에서 즉시 동작) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <style>
+    @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    .split-btn-left:active {
+      transform: scale(0.97);
+      filter: brightness(0.92);
+    }
+    .split-btn-right:active {
+      transform: scale(0.97);
+      filter: brightness(0.92);
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.85); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+  </style>
 </head>
-<body class="text-slate-800 min-h-screen flex flex-col">
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
 
-    <!-- 상단 네비게이션 헤더 -->
-    <header class="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
-            <!-- 로고 및 학급명 -->
-            <div class="flex items-center gap-3">
-                <div class="bg-indigo-600 text-white p-2 rounded-xl shadow-sm">
-                    <i data-lucide="award" class="w-6 h-6"></i>
-                </div>
-                <div>
-                    <h1 id="headerClassName" class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">우리반 상벌점 보드</h1>
-                    <p class="text-xs text-slate-500 hidden sm:block">왼쪽 클릭: 상점(+1) · 오른쪽 클릭: 벌점(+1)</p>
-                </div>
-            </div>
-
-            <!-- 중앙 탭 메뉴 -->
-            <nav class="flex bg-slate-100 p-1 rounded-xl">
-                <button onclick="switchTab('board')" id="tab-board" class="tab-btn flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-bold bg-white text-indigo-600 shadow-sm transition-all">
-                    <i data-lucide="layout-grid" class="w-4 h-4"></i>
-                    <span>상벌점 보드</span>
-                </button>
-                <button onclick="switchTab('records')" id="tab-records" class="tab-btn flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:text-slate-900 transition-all">
-                    <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
-                    <span>일자별 기록/엑셀</span>
-                </button>
-                <button onclick="switchTab('settings')" id="tab-settings" class="tab-btn flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:text-slate-900 transition-all">
-                    <i data-lucide="settings" class="w-4 h-4"></i>
-                    <span>학생/단계 설정</span>
-                </button>
-            </nav>
-
-            <!-- 우측 빠른 액션 -->
-            <div class="flex items-center gap-2">
-                <button onclick="undoLastAction()" id="undoBtn" disabled class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-slate-100 text-slate-400 cursor-not-allowed transition-all" title="방금 입력한 점수 실행 취소">
-                    <i data-lucide="undo-2" class="w-4 h-4"></i>
-                    <span class="hidden md:inline">실행 취소</span>
-                </button>
-            </div>
+  <!-- 상단 헤더 -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <span class="text-2xl">🏫</span>
+        <div>
+          <h1 class="text-lg font-bold text-slate-900 leading-tight" id="classTitleDisplay">우리반 상벌점 보드</h1>
+          <p class="text-xs text-slate-500">왼쪽(파랑) 클릭: 상점 +1 · 오른쪽(주황) 클릭: 벌점 +1</p>
         </div>
-    </header>
+      </div>
 
-    <!-- 메인 컨텐츠 영역 -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+      <!-- 우측 컨트롤 영역 -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <!-- 동기화 상태 배지 / 설정 버튼 -->
+        <button onclick="openSyncModal()" id="syncStatusBtn"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100">
+          <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-500"></span>
+          <span id="syncLabel">로컬 저장 중 (클라우드 연동)</span>
+        </button>
 
-        <!-- ==========================================
-             TAB 1: 상벌점 보드 (메인 대시보드)
-        =========================================== -->
-        <section id="view-board" class="space-y-6">
-            
-            <!-- 상단 요약 및 모드 컨트롤 바 -->
-            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <!-- 오늘의 통계 & 안내 -->
-                <div class="flex flex-wrap items-center gap-4">
-                    <div class="flex items-center gap-2 bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200">
-                        <i data-lucide="calendar" class="w-4 h-4 text-indigo-600"></i>
-                        <span id="todayDateDisplay" class="text-sm font-bold text-slate-700">2026-11-30</span>
-                    </div>
-                    <div class="flex items-center gap-3 text-sm">
-                        <span class="flex items-center gap-1.5 font-bold text-sky-600 bg-sky-50 px-3 py-1.5 rounded-xl">
-                            <span class="w-2 h-2 rounded-full bg-sky-500"></span>
-                            오늘 상점: <span id="todayMeritSum">0</span>점
-                        </span>
-                        <span class="flex items-center gap-1.5 font-bold text-orange-600 bg-orange-50 px-3 py-1.5 rounded-xl">
-                            <span class="w-2 h-2 rounded-full bg-orange-500"></span>
-                            오늘 벌점: <span id="todayDemeritSum">0</span>점
-                        </span>
-                    </div>
-                </div>
+        <!-- 사유 선택 모드 토글 -->
+        <button onclick="toggleReasonMode()" id="reasonModeBtn"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition">
+          ⚡ 즉시 반영 모드
+        </button>
 
-                <!-- 입력 모드 토글 & 검색/정렬 -->
-                <div class="flex flex-wrap items-center gap-3">
-                    <!-- 즉시 반영 vs 사유 선택 토글 -->
-                    <div class="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
-                        <button onclick="setClickMode('instant')" id="mode-instant" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm transition-all flex items-center gap-1">
-                            <i data-lucide="zap" class="w-3.5 h-3.5"></i> 즉시 반영 (+1)
-                        </button>
-                        <button onclick="setClickMode('reason')" id="mode-reason" class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition-all flex items-center gap-1">
-                            <i data-lucide="message-square-plus" class="w-3.5 h-3.5"></i> 사유 선택 후 반영
-                        </button>
-                    </div>
-
-                    <!-- 필터 버튼 -->
-                    <select id="studentFilter" onchange="renderStudentGrid()" class="bg-slate-50 border border-slate-200 text-slate-700 text-sm font-semibold rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="all">전체 학생 보기</option>
-                        <option value="actionRequired">🎁 보상/벌칙 대상자만</option>
-                        <option value="meritHigh">상점 높은 순</option>
-                        <option value="demeritHigh">벌점 높은 순</option>
-                    </select>
-                </div>
-            </div>
-
-            <!-- 보상(상품) / 벌칙 도달 학생 알림 배너 영역 -->
-            <div id="actionAlertContainer" class="hidden">
-                <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 shadow-sm">
-                    <div class="flex items-center justify-between mb-3">
-                        <div class="flex items-center gap-2 text-amber-900 font-extrabold text-base">
-                            <span class="bg-amber-400 text-white p-1.5 rounded-lg">
-                                <i data-lucide="bell-ring" class="w-4 h-4"></i>
-                            </span>
-                            <span>단계 도달 알림 (상품 지급 및 벌칙 수행 대상)</span>
-                        </div>
-                        <span class="text-xs font-semibold text-amber-700">완료 버튼을 누르면 점수가 리셋되고 기록에 저장됩니다</span>
-                    </div>
-                    <div id="actionAlertList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                        <!-- 동적 생성 -->
-                    </div>
-                </div>
-            </div>
-
-            <!-- 범례 안내 -->
-            <div class="flex flex-wrap items-center justify-between gap-2 px-1 text-xs sm:text-sm text-slate-500">
-                <div class="flex items-center gap-4">
-                    <span class="flex items-center gap-1.5 font-semibold text-sky-700">
-                        <span class="inline-block w-4 h-4 rounded bg-sky-200 border border-sky-300"></span>
-                        막대 왼쪽 클릭: <strong>상점 +1</strong>
-                    </span>
-                    <span class="flex items-center gap-1.5 font-semibold text-orange-700">
-                        <span class="inline-block w-4 h-4 rounded bg-orange-200 border border-orange-300"></span>
-                        막대 오른쪽 클릭: <strong>벌점 +1</strong>
-                    </span>
-                </div>
-                <div id="tierSummaryHint" class="text-xs text-slate-500 font-medium">
-                    <!-- 동적 목표 요약 -->
-                </div>
-            </div>
-
-            <!-- 학생 막대 카드 그리드 -->
-            <div id="studentGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-                <!-- 학생 막대 카드들이 여기에 렌더링됩니다 -->
-            </div>
-
-        </section>
-
-        <!-- ==========================================
-             TAB 2: 일자별 기록 및 스프레드시트 내보내기
-        =========================================== -->
-        <section id="view-records" class="hidden space-y-6">
-            
-            <!-- 상단 컨트롤 및 CSV 내보내기 배너 -->
-            <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div>
-                    <h2 class="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-                        <i data-lucide="calendar-days" class="w-5 h-5 text-indigo-600"></i>
-                        일자별 상벌점 기록 및 통계
-                    </h2>
-                    <p class="text-sm text-slate-500 mt-0.5">날짜를 선택해 일자별 요약과 상세 활동 내역을 확인하고 엑셀(CSV)로 저장하세요.</p>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2.5">
-                    <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                        <label for="recordDateFilter" class="text-xs font-bold text-slate-500">조회 날짜:</label>
-                        <input type="date" id="recordDateFilter" onchange="renderRecordsView()" class="bg-transparent text-sm font-bold text-slate-800 focus:outline-none">
-                        <button onclick="setFilterAllDates()" class="text-xs bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold px-2 py-1 rounded-lg transition-colors">전체 기간</button>
-                    </div>
-
-                    <button onclick="exportToCSV('selected')" class="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-4 py-2.5 rounded-xl shadow-sm transition-all">
-                        <i data-lucide="download" class="w-4 h-4"></i>
-                        <span>선택 일자 스프레드시트(CSV) 저장</span>
-                    </button>
-
-                    <button onclick="exportToCSV('all')" class="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm px-4 py-2.5 rounded-xl shadow-sm transition-all">
-                        <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
-                        <span>전체 일자 통합 CSV 저장</span>
-                    </button>
-                </div>
-            </div>
-
-            <!-- 선택 일자(또는 전체 기간) 학생별 요약 테이블 -->
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-                    <h3 class="font-bold text-slate-800 flex items-center gap-2">
-                        <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-600"></i>
-                        <span id="summaryTableTitle">선택 일자 학생별 상벌점 요약</span>
-                    </h3>
-                    <span class="text-xs text-slate-500">현재 누적 점수 및 조회 기간 내 획득 점수</span>
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-left border-collapse">
-                        <thead>
-                            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
-                                <th class="py-3 px-4">번호</th>
-                                <th class="py-3 px-4">이름</th>
-                                <th class="py-3 px-4 text-sky-700">조회기간 상점</th>
-                                <th class="py-3 px-4 text-orange-700">조회기간 벌점</th>
-                                <th class="py-3 px-4">조회기간 순점수</th>
-                                <th class="py-3 px-4 bg-indigo-50/50 text-indigo-900">현재 누적 상점</th>
-                                <th class="py-3 px-4 bg-indigo-50/50 text-indigo-900">현재 누적 벌점</th>
-                                <th class="py-3 px-4">보상/벌칙 완료 횟수</th>
-                            </tr>
-                        </thead>
-                        <tbody id="dailySummaryTableBody" class="divide-y divide-slate-100 text-sm">
-                            <!-- 동적 생성 -->
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <!-- 상세 타임라인 로그 테이블 -->
-            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-                <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
-                    <h3 class="font-bold text-slate-800 flex items-center gap-2">
-                        <i data-lucide="list-ordered" class="w-4 h-4 text-indigo-600"></i>
-                        <span>상세 상벌점 및 보상/벌칙 이력 (<span id="logCountBadge">0</span>건)</span>
-                    </h3>
-                    <div class="flex items-center gap-2">
-                        <select id="logTypeFilter" onchange="renderRecordsView()" class="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700">
-                            <option value="all">모든 유형</option>
-                            <option value="merit">상점 부여만</option>
-                            <option value="demerit">벌점 부여만</option>
-                            <option value="reset">상품 지급 / 벌칙 완료(리셋)</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="overflow-x-auto max-h-[480px]">
-                    <table class="w-full text-left border-collapse">
-                        <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
-                            <tr>
-                                <th class="py-3 px-4">날짜</th>
-                                <th class="py-3 px-4">시간</th>
-                                <th class="py-3 px-4">학생</th>
-                                <th class="py-3 px-4">구분</th>
-                                <th class="py-3 px-4">점수 변동</th>
-                                <th class="py-3 px-4">사유 / 내용</th>
-                                <th class="py-3 px-4 text-right">관리</th>
-                            </tr>
-                        </thead>
-                        <tbody id="detailedLogTableBody" class="divide-y divide-slate-100 text-sm">
-                            <!-- 동적 생성 -->
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-        </section>
-
-        <!-- ==========================================
-             TAB 3: 학생 명단 및 단계별 보상/벌칙 설정
-        =========================================== -->
-        <section id="view-settings" class="hidden space-y-6">
-            
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                
-                <!-- 좌측 컬럼: 단계별 보상(상품) 및 벌칙 설정 -->
-                <div class="space-y-6">
-                    <!-- 상점 보상(상품) 단계 설정 -->
-                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
-                        <div class="flex items-center justify-between mb-4">
-                            <div>
-                                <h3 class="text-base font-extrabold text-sky-800 flex items-center gap-2">
-                                    <i data-lucide="gift" class="w-5 h-5 text-sky-600"></i>
-                                    상점 보상(상품) 단계 설정
-                                </h3>
-                                <p class="text-xs text-slate-500 mt-0.5">목표 상점에 도달하면 알림이 표시되고 지급 후 리셋할 수 있습니다.</p>
-                            </div>
-                        </div>
-
-                        <!-- 새 상점 단계 추가 폼 -->
-                        <div class="flex flex-wrap sm:flex-nowrap gap-2 mb-4 bg-sky-50/70 p-3 rounded-xl border border-sky-100">
-                            <input type="number" id="newMeritPoints" min="1" placeholder="목표점수(예:10)" class="w-full sm:w-32 bg-white border border-sky-200 rounded-lg px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-sky-500">
-                            <input type="text" id="newMeritReward" placeholder="상품명 (예: 간식 교환권)" class="flex-1 bg-white border border-sky-200 rounded-lg px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-sky-500">
-                            <button onclick="addTier('merit')" class="w-full sm:w-auto bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm px-4 py-2 rounded-lg transition-colors whitespace-nowrap">
-                                + 추가
-                            </button>
-                        </div>
-
-                        <!-- 등록된 상점 단계 목록 -->
-                        <div id="meritTierList" class="space-y-2">
-                            <!-- 동적 생성 -->
-                        </div>
-                    </div>
-
-                    <!-- 벌점 벌칙 단계 설정 -->
-                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
-                        <div class="flex items-center justify-between mb-4">
-                            <div>
-                                <h3 class="text-base font-extrabold text-orange-800 flex items-center gap-2">
-                                    <i data-lucide="alert-triangle" class="w-5 h-5 text-orange-600"></i>
-                                    벌점 주의 및 벌칙 단계 설정
-                                </h3>
-                                <p class="text-xs text-slate-500 mt-0.5">주의 벌점에 도달하면 알림이 표시되고 수행 완료 후 리셋됩니다.</p>
-                            </div>
-                        </div>
-
-                        <!-- 새 벌점 단계 추가 폼 -->
-                        <div class="flex flex-wrap sm:flex-nowrap gap-2 mb-4 bg-orange-50/70 p-3 rounded-xl border border-orange-100">
-                            <input type="number" id="newDemeritPoints" min="1" placeholder="기준점수(예:5)" class="w-full sm:w-32 bg-white border border-orange-200 rounded-lg px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-orange-500">
-                            <input type="text" id="newDemeritPenalty" placeholder="벌칙 내용 (예: 교실 정리 돕기)" class="flex-1 bg-white border border-orange-200 rounded-lg px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-orange-500">
-                            <button onclick="addTier('demerit')" class="w-full sm:w-auto bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm px-4 py-2 rounded-lg transition-colors whitespace-nowrap">
-                                + 추가
-                            </button>
-                        </div>
-
-                        <!-- 등록된 벌점 단계 목록 -->
-                        <div id="demeritTierList" class="space-y-2">
-                            <!-- 동적 생성 -->
-                        </div>
-                    </div>
-
-                    <!-- 빠른 사유 프리셋 설정 -->
-                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
-                        <h3 class="text-base font-extrabold text-slate-800 flex items-center gap-2 mb-3">
-                            <i data-lucide="tags" class="w-5 h-5 text-indigo-600"></i>
-                            상벌점 빠른 사유 프리셋 관리
-                        </h3>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                                <label class="block text-xs font-bold text-sky-700 mb-1.5">상점 사유 (쉼표로 구분)</label>
-                                <textarea id="meritReasonsInput" rows="3" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-bold text-orange-700 mb-1.5">벌점 사유 (쉼표로 구분)</label>
-                                <textarea id="demeritReasonsInput" rows="3" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
-                            </div>
-                        </div>
-                        <div class="mt-3 flex justify-end">
-                            <button onclick="saveReasonPresets()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2 rounded-lg transition-colors">
-                                사유 프리셋 저장
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- 우측 컬럼: 학급 정보, 학생 명단 관리, 데이터 백업 -->
-                <div class="space-y-6">
-                    <!-- 학급 이름 및 리셋 방식 옵션 -->
-                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
-                        <h3 class="text-base font-extrabold text-slate-800 flex items-center gap-2 mb-4">
-                            <i data-lucide="school" class="w-5 h-5 text-indigo-600"></i>
-                            학급 기본 설정
-                        </h3>
-                        <div class="space-y-4">
-                            <div>
-                                <label class="block text-xs font-bold text-slate-600 mb-1">학급 / 보드 제목</label>
-                                <div class="flex gap-2">
-                                    <input type="text" id="classNameInput" class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                                    <button onclick="saveClassSettings()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm px-4 py-2 rounded-xl">저장</button>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-xs font-bold text-slate-600 mb-1">상품 지급 / 벌칙 완료 시 기본 리셋 방식</label>
-                                <select id="defaultResetMode" onchange="saveClassSettings()" class="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-semibold text-slate-700">
-                                    <option value="zero">0점으로 완전 초기화 (추천)</option>
-                                    <option value="deduct">해당 단계 기준 점수만 차감 (나머지 점수 유지)</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 학생 명단 관리 -->
-                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
-                        <div class="flex items-center justify-between mb-3">
-                            <h3 class="text-base font-extrabold text-slate-800 flex items-center gap-2">
-                                <i data-lucide="users" class="w-5 h-5 text-indigo-600"></i>
-                                학생 명단 관리 (총 <span id="studentCountDisplay">0</span>명)
-                            </h3>
-                            <button onclick="openBulkAddModal()" class="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold px-3 py-1.5 rounded-lg transition-colors">
-                                + 명단 일괄 등록/교체
-                            </button>
-                        </div>
-
-                        <!-- 개별 학생 추가 -->
-                        <div class="flex gap-2 mb-4">
-                            <input type="number" id="newStudentNum" min="1" placeholder="번호" class="w-20 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                            <input type="text" id="newStudentName" placeholder="학생 이름 입력" class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                            <button onclick="addSingleStudent()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm px-4 py-2 rounded-xl transition-colors">
-                                추가
-                            </button>
-                        </div>
-
-                        <!-- 학생 목록 스크롤 영역 -->
-                        <div id="settingsStudentList" class="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
-                            <!-- 동적 생성 -->
-                        </div>
-                    </div>
-
-                    <!-- 데이터 백업 및 초기화 -->
-                    <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
-                        <h3 class="text-base font-extrabold text-slate-800 flex items-center gap-2 mb-2">
-                            <i data-lucide="database" class="w-5 h-5 text-indigo-600"></i>
-                            데이터 백업 및 복원
-                        </h3>
-                        <p class="text-xs text-slate-500 mb-4">모든 데이터는 현재 브라우저에 자동 저장됩니다. 다른 PC로 옮길 때 JSON 백업을 이용하세요.</p>
-                        <div class="flex flex-wrap gap-2">
-                            <button onclick="exportJSON()" class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs px-3.5 py-2.5 rounded-xl transition-colors">
-                                <i data-lucide="download" class="w-4 h-4"></i> JSON 백업 다운로드
-                            </button>
-                            <label class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs px-3.5 py-2.5 rounded-xl transition-colors cursor-pointer">
-                                <i data-lucide="upload" class="w-4 h-4"></i> JSON 백업 불러오기
-                                <input type="file" id="jsonImportInput" accept=".json" onchange="importJSON(event)" class="hidden">
-                            </label>
-                            <button onclick="confirmFactoryReset()" class="flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs px-3.5 py-2.5 rounded-xl transition-colors ml-auto">
-                                <i data-lucide="rotate-ccw" class="w-4 h-4"></i> 샘플 데이터로 초기화
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-        </section>
-
-    </main>
-
-    <!-- ==========================================
-         모달 1: 사유 선택 후 상벌점 부여 모달
-    =========================================== -->
-    <div id="reasonModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 transform transition-all">
-            <div class="flex items-center justify-between mb-4">
-                <div class="flex items-center gap-2">
-                    <span id="reasonModalBadge" class="px-2.5 py-1 rounded-lg text-xs font-extrabold">상점 +1</span>
-                    <h3 id="reasonModalTitle" class="text-lg font-extrabold text-slate-900">1번 김민준</h3>
-                </div>
-                <button onclick="closeModal('reasonModal')" class="text-slate-400 hover:text-slate-600 p-1">
-                    <i data-lucide="x" class="w-5 h-5"></i>
-                </button>
-            </div>
-
-            <p class="text-xs font-bold text-slate-500 mb-2">빠른 사유 선택 (클릭 시 즉시 반영):</p>
-            <div id="reasonPresetButtons" class="flex flex-wrap gap-2 mb-4">
-                <!-- 동적 생성 -->
-            </div>
-
-            <div class="space-y-3 pt-2 border-t border-slate-100">
-                <label class="block text-xs font-bold text-slate-600">직접 사유 입력 및 점수 조정</label>
-                <div class="flex gap-2">
-                    <select id="customPointAmount" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm font-bold text-slate-800">
-                        <option value="1">1점</option>
-                        <option value="2">2점</option>
-                        <option value="3">3점</option>
-                        <option value="5">5점</option>
-                    </select>
-                    <input type="text" id="customReasonInput" placeholder="사유를 입력하세요 (선택사항)" class="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                </div>
-                <div class="flex justify-end gap-2 pt-2">
-                    <button onclick="closeModal('reasonModal')" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100">취소</button>
-                    <button id="confirmCustomScoreBtn" onclick="submitCustomReasonScore()" class="px-5 py-2 rounded-xl text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm">
-                        반영하기
-                    </button>
-                </div>
-            </div>
-        </div>
+        <!-- 실행 취소 버튼 -->
+        <button onclick="undoLastAction()" id="undoBtn" disabled
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition">
+          ↩ 실행 취소
+        </button>
+      </div>
     </div>
 
-    <!-- ==========================================
-         모달 2: 보상(상품) 지급 / 벌칙 수행 완료 & 리셋 모달
-    =========================================== -->
-    <div id="resetActionModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200">
-            <div class="flex items-center justify-between mb-3">
-                <span id="resetModalTag" class="px-3 py-1 rounded-full text-xs font-extrabold">상점 목표 달성</span>
-                <button onclick="closeModal('resetActionModal')" class="text-slate-400 hover:text-slate-600">
-                    <i data-lucide="x" class="w-5 h-5"></i>
-                </button>
-            </div>
-            <h3 id="resetModalTitle" class="text-xl font-extrabold text-slate-900 mb-1">1번 김민준 학생</h3>
-            <p id="resetModalDesc" class="text-sm text-slate-600 mb-4">현재 상점 10점에 도달하여 <strong>[간식 교환권]</strong> 대상자입니다.</p>
-
-            <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 mb-4 space-y-2">
-                <label class="block text-xs font-bold text-slate-700">완료 후 점수 처리 방식</label>
-                <div class="flex flex-col gap-2">
-                    <label class="flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
-                        <input type="radio" name="resetOption" value="zero" checked class="w-4 h-4 text-indigo-600">
-                        <span>0점으로 완전히 리셋하기</span>
-                    </label>
-                    <label class="flex items-center gap-2 text-sm font-semibold text-slate-800 cursor-pointer">
-                        <input type="radio" name="resetOption" value="deduct" class="w-4 h-4 text-indigo-600">
-                        <span id="deductOptionLabel">해당 단계 점수(10점)만 차감하기</span>
-                    </label>
-                </div>
-            </div>
-
-            <div class="flex justify-end gap-2">
-                <button onclick="closeModal('resetActionModal')" class="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100">닫기</button>
-                <button id="confirmResetBtn" onclick="executeTierReset()" class="px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm flex items-center gap-1.5">
-                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
-                    <span id="confirmResetBtnText">상품 지급 완료 및 리셋</span>
-                </button>
-            </div>
-        </div>
+    <!-- 탭 네비게이션 -->
+    <div class="max-w-6xl mx-auto px-4 flex border-t border-slate-100 bg-slate-50/70">
+      <button onclick="switchTab('board')" id="tab-board"
+        class="tab-btn px-4 py-2.5 text-sm font-bold border-b-2 border-indigo-600 text-indigo-600 transition">
+        📋 상벌점 보드
+      </button>
+      <button onclick="switchTab('logs')" id="tab-logs"
+        class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+        📅 일자별 기록 / 엑셀
+      </button>
+      <button onclick="switchTab('settings')" id="tab-settings"
+        class="tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+        ⚙️ 학생 / 단계 설정
+      </button>
     </div>
+  </header>
 
-    <!-- ==========================================
-         모달 3: 학생 명단 일괄 등록 모달
-    =========================================== -->
-    <div id="bulkAddModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-slate-200">
-            <div class="flex items-center justify-between mb-3">
-                <h3 class="text-lg font-extrabold text-slate-900">학생 명단 일괄 입력</h3>
-                <button onclick="closeModal('bulkAddModal')" class="text-slate-400 hover:text-slate-600">
-                    <i data-lucide="x" class="w-5 h-5"></i>
-                </button>
-            </div>
-            <p class="text-xs text-slate-500 mb-3">
-                한 줄에 한 명씩 입력하세요. 번호를 적지 않으면 1번부터 자동으로 번호가 부여됩니다.<br>
-                (예: <code>김민준</code> 또는 <code>1 김민준</code>)
-            </p>
-            <textarea id="bulkNamesTextarea" rows="8" placeholder="김민준&#10;이서연&#10;박도윤&#10;최지우&#10;정하준" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 mb-4"></textarea>
-            <div class="flex flex-wrap justify-between items-center gap-2">
-                <button onclick="processBulkAdd('append')" class="px-4 py-2.5 rounded-xl text-sm font-bold bg-slate-100 hover:bg-slate-200 text-slate-800">
-                    기존 명단 뒤에 추가
-                </button>
-                <div class="flex gap-2">
-                    <button onclick="closeModal('bulkAddModal')" class="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-500 hover:bg-slate-100">취소</button>
-                    <button onclick="processBulkAdd('replace')" class="px-4 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white">
-                        새 명단으로 전체 교체
-                    </button>
-                </div>
-            </div>
+  <!-- 메인 컨테이너 -->
+  <main class="max-w-6xl w-full mx-auto px-4 py-5 flex-1">
+
+    <!-- 1. 상벌점 보드 탭 -->
+    <section id="view-board" class="space-y-4">
+      <!-- 단계 도달 알림 배너 영역 -->
+      <div id="milestoneAlertArea" class="hidden space-y-2"></div>
+
+      <!-- 상단 요약 바 -->
+      <div class="bg-white rounded-xl p-3.5 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-4 text-sm">
+          <span class="font-semibold text-slate-600">전체 학생: <strong class="text-slate-900" id="totalStudentsCount">0</strong>명</span>
+          <span class="text-slate-300">|</span>
+          <span class="font-semibold text-sky-600">오늘 상점: <strong id="todayRewardCount">0</strong></span>
+          <span class="font-semibold text-orange-600">오늘 벌점: <strong id="todayPenaltyCount">0</strong></span>
         </div>
-    </div>
-
-    <!-- ==========================================
-         모달 4: 커스텀 확인/알림 대화상자 (alert/confirm 대체)
-    =========================================== -->
-    <div id="customConfirmModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200">
-            <h3 id="confirmModalTitle" class="text-lg font-extrabold text-slate-900 mb-2">확인</h3>
-            <p id="confirmModalMessage" class="text-sm text-slate-600 mb-5">정말 진행하시겠습니까?</p>
-            <div class="flex justify-end gap-2">
-                <button id="confirmModalCancelBtn" onclick="closeModal('customConfirmModal')" class="px-4 py-2 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100">취소</button>
-                <button id="confirmModalOkBtn" class="px-4 py-2 rounded-xl text-sm font-bold text-white bg-rose-600 hover:bg-rose-700">확인</button>
-            </div>
+        <div class="flex items-center gap-2 text-xs text-slate-500">
+          <span class="inline-block w-3 h-3 rounded bg-sky-500"></span> 상점 영역
+          <span class="inline-block w-3 h-3 rounded bg-orange-500 ml-2"></span> 벌점 영역
         </div>
+      </div>
+
+      <!-- 학생 분할 막대 버튼 그리드 -->
+      <div id="studentGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+        <!-- JS로 렌더링 -->
+      </div>
+    </section>
+
+    <!-- 2. 일자별 기록 / 엑셀 내보내기 탭 -->
+    <section id="view-logs" class="hidden space-y-5">
+      <div class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2 flex-wrap">
+          <label class="text-sm font-bold text-slate-700">조회 일자:</label>
+          <input type="date" id="logDateFilter" onchange="renderLogs()"
+            class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <button onclick="setLogFilterAll()"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 transition">
+            전체 기간 보기
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="exportToCSV('selected')"
+            class="px-3.5 py-2 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition flex items-center gap-1.5">
+            📥 선택한 날짜 CSV 저장
+          </button>
+          <button onclick="exportToCSV('all')"
+            class="px-3.5 py-2 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-900 text-white shadow-sm transition flex items-center gap-1.5">
+            📊 전체 누적 CSV 저장
+          </button>
+        </div>
+      </div>
+
+      <!-- 일자별 학생 요약 테이블 -->
+      <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          <h3 class="font-bold text-sm text-slate-800" id="summaryTableTitle">일자별 학생 집계</h3>
+          <span class="text-xs text-slate-500">엑셀 / 구글 스프레드시트 호환 (UTF-8)</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs uppercase">
+              <tr>
+                <th class="px-4 py-2.5">번호</th>
+                <th class="px-4 py-2.5">이름</th>
+                <th class="px-4 py-2.5 text-sky-600">기간 상점</th>
+                <th class="px-4 py-2.5 text-orange-600">기간 벌점</th>
+                <th class="px-4 py-2.5">현재 누적 상점</th>
+                <th class="px-4 py-2.5">현재 누적 벌점</th>
+              </tr>
+            </thead>
+            <tbody id="dailySummaryBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 상세 기록 타임라인 & 상품/벌칙 완료 이력 -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200">
+            <h3 class="font-bold text-sm text-slate-800">🕒 상세 부여 내역</h3>
+          </div>
+          <div id="detailedLogList" class="divide-y divide-slate-100 max-h-96 overflow-y-auto p-2"></div>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200">
+            <h3 class="font-bold text-sm text-slate-800">🎁 상품 지급 및 벌칙 수행 완료 이력</h3>
+          </div>
+          <div id="completedHistoryList" class="divide-y divide-slate-100 max-h-96 overflow-y-auto p-2"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 학생 / 단계 설정 탭 -->
+    <section id="view-settings" class="hidden space-y-6">
+      <!-- 학급명 및 동기화 안내 -->
+      <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm space-y-3">
+        <h3 class="font-bold text-base text-slate-900">🏫 학급 이름 설정</h3>
+        <div class="flex gap-2 max-w-md">
+          <input type="text" id="classNameInput" placeholder="예: 5학년 3반 상벌점 보드"
+            class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <button onclick="saveClassName()"
+            class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-lg transition">
+            저장
+          </button>
+        </div>
+      </div>
+
+      <!-- 학생 명단 관리 -->
+      <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-base text-slate-900">👩‍🎓 학생 명단 관리</h3>
+            <p class="text-xs text-slate-500">한 줄에 한 명씩 입력하거나 쉼표(,)로 구분하여 일괄 등록할 수 있습니다.</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="space-y-2">
+            <textarea id="bulkStudentsInput" rows="5"
+              placeholder="예시:&#10;김민준&#10;이서연&#10;박도윤&#10;최지우"
+              class="w-full border border-slate-300 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            <div class="flex gap-2">
+              <button onclick="addBulkStudents()"
+                class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg transition">
+                + 명단 추가하기
+              </button>
+              <button onclick="replaceAllStudents()"
+                class="px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold rounded-lg transition">
+                기존 명단 덮어쓰기
+              </button>
+            </div>
+          </div>
+
+          <div class="border border-slate-200 rounded-lg p-3 bg-slate-50 max-h-56 overflow-y-auto">
+            <div class="text-xs font-bold text-slate-600 mb-2">현재 등록된 학생 (<span id="settingsStudentCount">0</span>명)</div>
+            <div id="settingsStudentList" class="flex flex-wrap gap-1.5"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 단계별 보상 및 벌칙 설정 -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <!-- 상점 보상 단계 -->
+        <div class="bg-white rounded-xl p-5 border border-sky-200 shadow-sm space-y-4">
+          <div>
+            <h3 class="font-bold text-base text-sky-700">🎁 상점 보상(상품) 단계 설정</h3>
+            <p class="text-xs text-slate-500">목표 상점에 도달하면 보드 상단에 알림이 뜨고 리셋할 수 있습니다.</p>
+          </div>
+          <div class="flex gap-2">
+            <input type="number" id="newRewardPoints" min="1" placeholder="점수 (예: 10)"
+              class="w-28 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            <input type="text" id="newRewardTitle" placeholder="상품명 (예: 간식 뽑기권)"
+              class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            <button onclick="addMilestone('reward')"
+              class="px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg transition">
+              추가
+            </button>
+          </div>
+          <ul id="rewardMilestonesList" class="space-y-2"></ul>
+        </div>
+
+        <!-- 벌점 벌칙 단계 -->
+        <div class="bg-white rounded-xl p-5 border border-orange-200 shadow-sm space-y-4">
+          <div>
+            <h3 class="font-bold text-base text-orange-700">⚠️ 벌점 벌칙(주의) 단계 설정</h3>
+            <p class="text-xs text-slate-500">기준 벌점에 도달하면 알림이 뜨고 수행 완료 후 리셋합니다.</p>
+          </div>
+          <div class="flex gap-2">
+            <input type="number" id="newPenaltyPoints" min="1" placeholder="점수 (예: 5)"
+              class="w-28 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            <input type="text" id="newPenaltyTitle" placeholder="벌칙명 (예: 교실 쓸기)"
+              class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+            <button onclick="addMilestone('penalty')"
+              class="px-3.5 py-2 bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold rounded-lg transition">
+              추가
+            </button>
+          </div>
+          <ul id="penaltyMilestonesList" class="space-y-2"></ul>
+        </div>
+      </div>
+
+      <!-- 사유 프리셋 설정 -->
+      <div class="bg-white rounded-xl p-5 border border-slate-200 shadow-sm space-y-4">
+        <h3 class="font-bold text-base text-slate-900">💬 상벌점 사유 버튼 관리 (사유 선택 모드용)</h3>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="space-y-2">
+            <div class="text-xs font-bold text-sky-700">상점 사유</div>
+            <div class="flex gap-2">
+              <input type="text" id="newRewardReason" placeholder="예: 발표 적극 참여" class="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-sm" />
+              <button onclick="addReason('reward')" class="px-3 py-1.5 bg-sky-600 text-white text-xs font-bold rounded-lg">추가</button>
+            </div>
+            <div id="rewardReasonsList" class="flex flex-wrap gap-1.5 pt-1"></div>
+          </div>
+          <div class="space-y-2">
+            <div class="text-xs font-bold text-orange-700">벌점 사유</div>
+            <div class="flex gap-2">
+              <input type="text" id="newPenaltyReason" placeholder="예: 과제 미제출" class="flex-1 border border-slate-300 rounded-lg px-3 py-1.5 text-sm" />
+              <button onclick="addReason('penalty')" class="px-3 py-1.5 bg-orange-600 text-white text-xs font-bold rounded-lg">추가</button>
+            </div>
+            <div id="penaltyReasonsList" class="flex flex-wrap gap-1.5 pt-1"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 데이터 초기화 -->
+      <div class="bg-rose-50 rounded-xl p-4 border border-rose-200 flex items-center justify-between">
+        <div>
+          <h4 class="font-bold text-sm text-rose-800">전체 점수 초기화</h4>
+          <p class="text-xs text-rose-600">학생 명단과 단계 설정은 유지하고, 모든 학생의 현재 상벌점만 0점으로 되돌립니다.</p>
+        </div>
+        <button onclick="resetAllScoresOnly()"
+          class="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-lg transition">
+          전체 점수 0점 리셋
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 사유 선택 모달 -->
+  <div id="reasonModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl animate-pop space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-lg" id="reasonModalTitle">상점 부여 사유 선택</h3>
+        <button onclick="closeReasonModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
+      </div>
+      <div id="reasonChoicesGrid" class="grid grid-cols-2 gap-2"></div>
+      <div class="flex gap-2 pt-2 border-t border-slate-100">
+        <input type="text" id="customReasonInput" placeholder="직접 사유 입력..."
+          class="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm" />
+        <button onclick="confirmCustomReason()"
+          class="px-4 py-2 bg-slate-800 text-white text-xs font-bold rounded-lg">확인</button>
+      </div>
     </div>
+  </div>
 
-    <!-- 토스트 알림 컨테이너 -->
-    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  <!-- Firebase 실시간 클라우드 연동 모달 -->
+  <div id="syncModal" class="hidden fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl animate-pop space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">☁️</span>
+          <h3 class="font-bold text-lg text-slate-900">PC ↔ 모바일 실시간 동기화 설정</h3>
+        </div>
+        <button onclick="closeSyncModal()" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
+      </div>
 
-    <!-- ==========================================
-         JavaScript 애플리케이션 로직
-    =========================================== -->
-    <script>
-        // 로컬 스토리지 키
-        const STORAGE_KEY = 'class_merit_demerit_app_v1';
+      <p class="text-xs text-slate-600 leading-relaxed">
+        Firebase Realtime Database에서 발급받은 <strong>apiKey</strong>와 <strong>databaseURL</strong>을 입력하면, 데스크탑과 스마트폰에서 학생 명단과 상벌점이 0.5초 이내에 실시간으로 동기화됩니다.
+      </p>
 
-        // 오늘 날짜 문자열 반환 (YYYY-MM-DD, 로컬 시간 기준)
-        function getTodayStr() {
-            const now = new Date();
-            const y = now.getFullYear();
-            const m = String(now.getMonth() + 1).padStart(2, '0');
-            const d = String(now.getDate()).padStart(2, '0');
-            return `${y}-${m}-${d}`;
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">1. Firebase API Key (apiKey)</label>
+          <input type="text" id="fbApiKeyInput" placeholder="AIzaSy..."
+            class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">2. Realtime Database URL (databaseURL)</label>
+          <input type="text" id="fbDbUrlInput" placeholder="https://프로젝트명-default-rtdb.firebaseio.com"
+            class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">3. 학급 방 코드 (PC와 모바일에 동일하게 입력)</label>
+          <input type="text" id="fbRoomIdInput" value="my-class-room" placeholder="예: class-5-3"
+            class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+      </div>
+
+      <div id="syncErrorMsg" class="hidden text-xs text-rose-600 bg-rose-50 p-2.5 rounded-lg border border-rose-200"></div>
+
+      <div class="flex items-center justify-between pt-3 border-t border-slate-100 gap-2">
+        <button onclick="disconnectFirebase()"
+          class="px-3 py-2 text-xs font-semibold text-slate-500 hover:text-rose-600 transition">
+          연동 해제 (로컬 모드)
+        </button>
+        <div class="flex gap-2">
+          <button onclick="closeSyncModal()"
+            class="px-4 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200">
+            닫기
+          </button>
+          <button onclick="saveFirebaseConfigAndConnect()"
+            class="px-4 py-2 rounded-lg text-xs font-bold bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm">
+            저장 및 실시간 연결 시작
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity duration-200 z-50"></div>
+
+  <script>
+    /**
+     * [선택 사항] 매번 기기에서 키를 입력하기 번거롭다면 아래 따옴표 안에 직접 키를 넣고 GitHub에 올리세요.
+     * 예: apiKey: "AIzaSyD...", databaseURL: "https://my-project-default-rtdb.firebaseio.com"
+     */
+    const DEFAULT_FIREBASE_CONFIG = {
+      apiKey: "",
+      databaseURL: "",
+      roomId: "class-board-default"
+    };
+
+    const STORAGE_KEY = "class_point_board_v2";
+    const FB_CONFIG_KEY = "class_point_fb_config_v1";
+
+    // 기본 초기 상태
+    let appState = {
+      className: "우리반 상벌점 보드",
+      students: [
+        { id: "s1", name: "1번 김민준", reward: 0, penalty: 0 },
+        { id: "s2", name: "2번 이서연", reward: 0, penalty: 0 },
+        { id: "s3", name: "3번 박도윤", reward: 0, penalty: 0 },
+        { id: "s4", name: "4번 최지우", reward: 0, penalty: 0 },
+        { id: "s5", name: "5번 정하준", reward: 0, penalty: 0 },
+        { id: "s6", name: "6번 강서윤", reward: 0, penalty: 0 }
+      ],
+      rewardMilestones: [
+        { id: "rm1", points: 10, title: "간식 교환권 1개" },
+        { id: "rm2", points: 20, title: "1일 자리 선택권" }
+      ],
+      penaltyMilestones: [
+        { id: "pm1", points: 5, title: "하교 전 교실 정리" },
+        { id: "pm2", points: 10, title: "선생님과 성찰 면담" }
+      ],
+      rewardReasons: ["발표 적극 참여", "친구 도움", "과제 성실", "바른 태도", "청소 봉사"],
+      penaltyReasons: ["수업 방해", "과제 미제출", "준비물 미지참", "정리정돈 미흡", "지각"],
+      logs: [],
+      completedHistory: [],
+      updatedAt: Date.now()
+    };
+
+    let reasonMode = false;
+    let pendingAction = null;
+    let actionHistoryStack = [];
+    let dbRef = null;
+    let isRemoteUpdating = false;
+
+    // 오늘 날짜 문자열 (YYYY-MM-DD)
+    function getTodayStr() {
+      const now = new Date();
+      const offset = now.getTimezoneOffset() * 60000;
+      return new Date(now.getTime() - offset).toISOString().split("T")[0];
+    }
+
+    function getNowTimeStr() {
+      const now = new Date();
+      return now.toTimeString().slice(0, 5);
+    }
+
+    // 초기화 실행
+    window.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("logDateFilter").value = getTodayStr();
+      loadLocalState();
+      renderAll();
+      initFirebaseFromSaved();
+    });
+
+    function loadLocalState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          appState = { ...appState, ...parsed };
         }
+      } catch (e) {
+        console.error("로컬 데이터 로드 오류:", e);
+      }
+    }
 
-        // 현재 시간 문자열 반환 (HH:MM:SS)
-        function getTimeStr() {
-            const now = new Date();
-            const hh = String(now.getHours()).padStart(2, '0');
-            const mm = String(now.getMinutes()).padStart(2, '0');
-            const ss = String(now.getSeconds()).padStart(2, '0');
-            return `${hh}:${mm}:${ss}`;
-        }
+    function saveState() {
+      appState.updatedAt = Date.now();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
 
-        // 초기 샘플 데이터 생성
-        function getDefaultState() {
-            const sampleNames = [
-                "김민준", "이서연", "박도윤", "최지우", "정하준",
-                "강서윤", "조은우", "윤하은", "장시우", "임지아",
-                "한예준", "오수아", "서주원", "신지윤", "권유준",
-                "황채원", "안지호", "송하린"
-            ];
-
-            const students = sampleNames.map((name, idx) => ({
-                id: 'stu_' + (idx + 1) + '_' + Date.now(),
-                number: idx + 1,
-                name: name,
-                merit: idx === 1 ? 9 : (idx === 4 ? 5 : 0), // 테스트용 초기 점수 일부 부여
-                demerit: idx === 2 ? 4 : 0,
-                rewardCount: 0,
-                penaltyCount: 0
-            }));
-
-            return {
-                settings: {
-                    className: "5학년 2반 상벌점 보드",
-                    clickMode: "instant", // 'instant' | 'reason'
-                    defaultResetMode: "zero", // 'zero' | 'deduct'
-                    meritTiers: [
-                        { id: 'mt_1', points: 10, label: '간식 교환권 1매' },
-                        { id: 'mt_2', points: 20, label: '1주일 자리 선택권' },
-                        { id: 'mt_3', points: 30, label: '숙제 1회 면제권' }
-                    ],
-                    demeritTiers: [
-                        { id: 'dt_1', points: 5, label: '하교 전 교실 정리 돕기' },
-                        { id: 'dt_2', points: 10, label: '마음 다짐 성찰문 작성' }
-                    ],
-                    meritReasons: ["발표 적극 참여", "친구 도움 및 배려", "과제 성실 제출", "교실 정리정돈", "바른 수업 태도"],
-                    demeritReasons: ["수업 중 잡담/방해", "과제 및 준비물 미지참", "복도 뛰기/안전주의", "정리정돈 미흡", "지각 및 자리이탈"]
-                },
-                students: students,
-                logs: [] // { id, date, time, studentId, studentNumber, studentName, type: 'merit'|'demerit'|'reset_merit'|'reset_demerit', delta, reason }
-            };
-        }
-
-        // 전역 앱 상태
-        let appState = null;
-        let lastActionSnapshot = null; // 실행 취소용 스냅샷
-        let pendingReasonContext = null; // 사유 모달 컨텍스트
-        let pendingResetContext = null;  // 리셋 모달 컨텍스트
-
-        // 상태 로드
-        function loadState() {
-            try {
-                const raw = localStorage.getItem(STORAGE_KEY);
-                if (raw) {
-                    appState = JSON.parse(raw);
-                    // 필수 필드 보완
-                    if (!appState.settings) appState.settings = getDefaultState().settings;
-                    if (!appState.students) appState.students = [];
-                    if (!appState.logs) appState.logs = [];
-                } else {
-                    appState = getDefaultState();
-                    saveState();
-                }
-            } catch (e) {
-                console.error("데이터 로드 실패:", e);
-                appState = getDefaultState();
-            }
-        }
-
-        // 상태 저장
-        function saveState() {
-            try {
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-            } catch (e) {
-                showToast("저장 공간이 부족하여 데이터를 저장하지 못했습니다.", "error");
-            }
-        }
-
-        // 초기화 실행
-        window.addEventListener('DOMContentLoaded', () => {
-            loadState();
-            const today = getTodayStr();
-            document.getElementById('todayDateDisplay').textContent = today;
-            document.getElementById('recordDateFilter').value = today;
-
-            updateHeaderAndModeUI();
-            renderAll();
-            lucide.createIcons();
+      if (dbRef && !isRemoteUpdating) {
+        dbRef.set(appState).catch(err => {
+          console.error("Firebase 저장 오류:", err);
+          updateSyncBadge("error", "동기화 오류 (설정 확인)");
         });
+      }
+      renderAll();
+    }
 
-        // 전체 UI 갱신
-        function renderAll() {
-            updateHeaderAndModeUI();
-            renderStudentGrid();
-            renderActionAlerts();
-            updateTodayStats();
-            renderSettingsView();
-            if (!document.getElementById('view-records').classList.contains('hidden')) {
-                renderRecordsView();
-            }
-            lucide.createIcons();
+    // Firebase 연결 초기화
+    function initFirebaseFromSaved() {
+      let cfg = DEFAULT_FIREBASE_CONFIG;
+      try {
+        const savedCfg = localStorage.getItem(FB_CONFIG_KEY);
+        if (savedCfg) {
+          const parsed = JSON.parse(savedCfg);
+          if (parsed.apiKey && parsed.databaseURL) {
+            cfg = parsed;
+          }
         }
+      } catch (e) {}
 
-        // 상단 헤더 및 모드 버튼 UI 업데이트
-        function updateHeaderAndModeUI() {
-            document.getElementById('headerClassName').textContent = appState.settings.className || "우리반 상벌점 보드";
-            
-            const isInstant = appState.settings.clickMode === 'instant';
-            const btnInstant = document.getElementById('mode-instant');
-            const btnReason = document.getElementById('mode-reason');
+      if (cfg.apiKey && cfg.databaseURL) {
+        connectFirebase(cfg.apiKey, cfg.databaseURL, cfg.roomId || "class-board-default", false);
+      }
+    }
 
-            if (isInstant) {
-                btnInstant.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm transition-all flex items-center gap-1";
-                btnReason.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition-all flex items-center gap-1";
-            } else {
-                btnReason.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-indigo-600 text-white shadow-sm transition-all flex items-center gap-1";
-                btnInstant.className = "px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 transition-all flex items-center gap-1";
-            }
-
-            // 목표 단계 힌트 업데이트
-            const mTiers = [...appState.settings.meritTiers].sort((a,b) => a.points - b.points);
-            const dTiers = [...appState.settings.demeritTiers].sort((a,b) => a.points - b.points);
-            const mText = mTiers.length ? `상점 목표: ${mTiers.map(t => `${t.points}점(${t.label})`).join(' · ')}` : '상점 목표 미설정';
-            const dText = dTiers.length ? `벌점 기준: ${dTiers.map(t => `${t.points}점(${t.label})`).join(' · ')}` : '벌점 기준 미설정';
-            document.getElementById('tierSummaryHint').textContent = `${mText}  |  ${dText}`;
-        }
-
-        // 탭 전환
-        function switchTab(tabName) {
-            ['board', 'records', 'settings'].forEach(t => {
-                const view = document.getElementById(`view-${t}`);
-                const btn = document.getElementById(`tab-${t}`);
-                if (t === tabName) {
-                    view.classList.remove('hidden');
-                    btn.className = "tab-btn flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-bold bg-white text-indigo-600 shadow-sm transition-all";
-                } else {
-                    view.classList.add('hidden');
-                    btn.className = "tab-btn flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-bold text-slate-600 hover:text-slate-900 transition-all";
-                }
+    function connectFirebase(apiKey, databaseURL, roomId, isManualConnect = true) {
+      try {
+        if (!firebase.apps.length) {
+          firebase.initializeApp({ apiKey, databaseURL });
+        } else {
+          // 기존 앱이 다른 설정이면 재초기화
+          const existingOpts = firebase.app().options;
+          if (existingOpts.apiKey !== apiKey || existingOpts.databaseURL !== databaseURL) {
+            firebase.app().delete().then(() => {
+              firebase.initializeApp({ apiKey, databaseURL });
+              attachDbListener(roomId, isManualConnect);
             });
+            return;
+          }
+        }
+        attachDbListener(roomId, isManualConnect);
+      } catch (err) {
+        console.error(err);
+        updateSyncBadge("error", "연결 실패 (키 확인)");
+        if (isManualConnect) {
+          const errBox = document.getElementById("syncErrorMsg");
+          errBox.textContent = "연결 오류: " + err.message;
+          errBox.classList.remove("hidden");
+        }
+      }
+    }
 
-            if (tabName === 'records') {
-                renderRecordsView();
-            } else if (tabName === 'settings') {
-                renderSettingsView();
-            } else {
-                renderAll();
-            }
-            lucide.createIcons();
+    function attachDbListener(roomId, isManualConnect) {
+      const db = firebase.database();
+      if (dbRef) dbRef.off();
+      dbRef = db.ref("boards/" + roomId);
+
+      updateSyncBadge("connecting", "클라우드 연결 중...");
+
+      dbRef.on("value", (snapshot) => {
+        const remoteData = snapshot.val();
+        updateSyncBadge("connected", "실시간 동기화 중");
+
+        if (remoteData) {
+          isRemoteUpdating = true;
+          appState = {
+            ...appState,
+            ...remoteData,
+            students: remoteData.students || [],
+            rewardMilestones: remoteData.rewardMilestones || [],
+            penaltyMilestones: remoteData.penaltyMilestones || [],
+            logs: remoteData.logs || [],
+            completedHistory: remoteData.completedHistory || []
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+          renderAll();
+          isRemoteUpdating = false;
+        } else {
+          // 클라우드가 비어있으면 현재 로컬 데이터를 초기 업로드
+          dbRef.set(appState);
         }
 
-        // 클릭 모드 전환 (즉시 반영 vs 사유 선택)
-        function setClickMode(mode) {
-            appState.settings.clickMode = mode;
-            saveState();
-            updateHeaderAndModeUI();
-            showToast(mode === 'instant' ? "즉시 반영 모드: 클릭 즉시 1점씩 누적됩니다." : "사유 선택 모드: 클릭 시 사유를 선택할 수 있습니다.", "info");
+        if (isManualConnect) {
+          closeSyncModal();
+          showToast("✅ PC ↔ 모바일 실시간 클라우드 동기화가 연결되었습니다!");
+          isManualConnect = false;
         }
-
-        // 학생의 도달한 최고 단계 계산
-        function getReachedTier(points, tiers) {
-            if (!tiers || tiers.length === 0) return null;
-            const sorted = [...tiers].sort((a, b) => b.points - a.points);
-            return sorted.find(t => points >= t.points) || null;
+      }, (error) => {
+        console.error("Firebase 읽기 권한 오류:", error);
+        updateSyncBadge("error", "권한/URL 오류");
+        if (isManualConnect) {
+          const errBox = document.getElementById("syncErrorMsg");
+          errBox.textContent = "데이터베이스 접근 오류: Realtime Database 규칙이 테스트 모드(read/write: true)인지 확인해 주세요.";
+          errBox.classList.remove("hidden");
         }
+      });
+    }
 
-        // 다음 목표 단계 계산 (진행률 바용)
-        function getNextTier(points, tiers) {
-            if (!tiers || tiers.length === 0) return null;
-            const sorted = [...tiers].sort((a, b) => a.points - b.points);
-            return sorted.find(t => points < t.points) || sorted[sorted.length - 1];
+    function updateSyncBadge(status, text) {
+      const btn = document.getElementById("syncStatusBtn");
+      const dot = document.getElementById("syncDot");
+      const label = document.getElementById("syncLabel");
+      label.textContent = text;
+
+      btn.className = "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ";
+      dot.className = "w-2 h-2 rounded-full ";
+
+      if (status === "connected") {
+        btn.className += "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100";
+        dot.className += "bg-emerald-500 animate-pulse";
+      } else if (status === "error") {
+        btn.className += "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100";
+        dot.className += "bg-rose-500";
+      } else {
+        btn.className += "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100";
+        dot.className += "bg-amber-500";
+      }
+    }
+
+    // 동기화 설정 모달 제어
+    function openSyncModal() {
+      const savedCfg = JSON.parse(localStorage.getItem(FB_CONFIG_KEY) || "{}");
+      document.getElementById("fbApiKeyInput").value = savedCfg.apiKey || DEFAULT_FIREBASE_CONFIG.apiKey || "";
+      document.getElementById("fbDbUrlInput").value = savedCfg.databaseURL || DEFAULT_FIREBASE_CONFIG.databaseURL || "";
+      document.getElementById("fbRoomIdInput").value = savedCfg.roomId || DEFAULT_FIREBASE_CONFIG.roomId || "class-board-default";
+      document.getElementById("syncErrorMsg").classList.add("hidden");
+      document.getElementById("syncModal").classList.remove("hidden");
+    }
+
+    function closeSyncModal() {
+      document.getElementById("syncModal").classList.add("hidden");
+    }
+
+    function saveFirebaseConfigAndConnect() {
+      const apiKey = document.getElementById("fbApiKeyInput").value.trim();
+      const databaseURL = document.getElementById("fbDbUrlInput").value.trim();
+      const roomId = document.getElementById("fbRoomIdInput").value.trim() || "class-board-default";
+      const errBox = document.getElementById("syncErrorMsg");
+
+      if (!apiKey || !databaseURL) {
+        errBox.textContent = "apiKey와 databaseURL을 모두 입력해 주세요.";
+        errBox.classList.remove("hidden");
+        return;
+      }
+
+      localStorage.setItem(FB_CONFIG_KEY, JSON.stringify({ apiKey, databaseURL, roomId }));
+      connectFirebase(apiKey, databaseURL, roomId, true);
+    }
+
+    function disconnectFirebase() {
+      if (dbRef) {
+        dbRef.off();
+        dbRef = null;
+      }
+      localStorage.removeItem(FB_CONFIG_KEY);
+      updateSyncBadge("local", "로컬 저장 중 (클라우드 연동)");
+      closeSyncModal();
+      showToast("클라우드 연동이 해제되었습니다.");
+    }
+
+    // 탭 전환
+    function switchTab(tabName) {
+      ["board", "logs", "settings"].forEach(t => {
+        document.getElementById("view-" + t).classList.toggle("hidden", t !== tabName);
+        const btn = document.getElementById("tab-" + t);
+        if (t === tabName) {
+          btn.className = "tab-btn px-4 py-2.5 text-sm font-bold border-b-2 border-indigo-600 text-indigo-600 transition";
+        } else {
+          btn.className = "tab-btn px-4 py-2.5 text-sm font-medium border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition";
         }
+      });
+      if (tabName === "logs") renderLogs();
+      if (tabName === "settings") renderSettings();
+    }
 
-        // 오늘의 상벌점 합계 업데이트
-        function updateTodayStats() {
-            const today = getTodayStr();
-            let meritSum = 0;
-            let demeritSum = 0;
-            appState.logs.forEach(log => {
-                if (log.date === today) {
-                    if (log.type === 'merit') meritSum += log.delta;
-                    if (log.type === 'demerit') demeritSum += log.delta;
-                }
-            });
-            document.getElementById('todayMeritSum').textContent = meritSum;
-            document.getElementById('todayDemeritSum').textContent = demeritSum;
+    // 사유 모드 토글
+    function toggleReasonMode() {
+      reasonMode = !reasonMode;
+      const btn = document.getElementById("reasonModeBtn");
+      if (reasonMode) {
+        btn.textContent = "💬 사유 선택 모드";
+        btn.className = "px-3 py-1.5 rounded-lg text-xs font-bold border border-indigo-300 bg-indigo-50 text-indigo-700 transition";
+        showToast("사유 선택 모드: 클릭 시 사유를 고릅니다.");
+      } else {
+        btn.textContent = "⚡ 즉시 반영 모드";
+        btn.className = "px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition";
+        showToast("즉시 반영 모드: 클릭 즉시 +1 됩니다.");
+      }
+    }
+
+    // 학생 막대 버튼 클릭 처리
+    function handleStudentClick(studentId, type) {
+      const student = appState.students.find(s => s.id === studentId);
+      if (!student) return;
+
+      if (reasonMode) {
+        pendingAction = { studentId, type };
+        openReasonModal(student.name, type);
+      } else {
+        applyPointChange(studentId, type, type === "reward" ? "상점 부여" : "벌점 부여");
+      }
+    }
+
+    function applyPointChange(studentId, type, reason) {
+      const student = appState.students.find(s => s.id === studentId);
+      if (!student) return;
+
+      // 실행 취소용 스냅샷 저장
+      actionHistoryStack.push(JSON.stringify(appState));
+      if (actionHistoryStack.length > 20) actionHistoryStack.shift();
+      document.getElementById("undoBtn").disabled = false;
+
+      if (type === "reward") {
+        student.reward = (student.reward || 0) + 1;
+      } else {
+        student.penalty = (student.penalty || 0) + 1;
+      }
+
+      const logEntry = {
+        id: "log_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+        date: getTodayStr(),
+        time: getNowTimeStr(),
+        studentId: student.id,
+        studentName: student.name,
+        type,
+        delta: 1,
+        reason
+      };
+      appState.logs.unshift(logEntry);
+
+      saveState();
+      showToast(`${student.name} · ${type === "reward" ? "상점 +1 🔵" : "벌점 +1 🟠"} (${reason})`);
+    }
+
+    function undoLastAction() {
+      if (actionHistoryStack.length === 0) return;
+      const prev = JSON.parse(actionHistoryStack.pop());
+      appState = prev;
+      document.getElementById("undoBtn").disabled = actionHistoryStack.length === 0;
+      saveState();
+      showToast("↩ 직전 작업을 취소했습니다.");
+    }
+
+    // 사유 선택 모달
+    function openReasonModal(studentName, type) {
+      const title = document.getElementById("reasonModalTitle");
+      title.textContent = `${studentName} · ${type === "reward" ? "상점 사유 선택" : "벌점 사유 선택"}`;
+      title.className = `font-bold text-lg ${type === "reward" ? "text-sky-700" : "text-orange-700"}`;
+
+      const list = type === "reward" ? appState.rewardReasons : appState.penaltyReasons;
+      const grid = document.getElementById("reasonChoicesGrid");
+      grid.innerHTML = list.map(r => `
+        <button onclick="selectPresetReason('${r.replace(/'/g, "\\'")}')"
+          class="p-2.5 text-left text-xs font-semibold rounded-xl border transition ${
+            type === "reward"
+              ? "border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900"
+              : "border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-900"
+          }">
+          ${r}
+        </button>
+      `).join("");
+
+      document.getElementById("customReasonInput").value = "";
+      document.getElementById("reasonModal").classList.remove("hidden");
+    }
+
+    function closeReasonModal() {
+      document.getElementById("reasonModal").classList.add("hidden");
+      pendingAction = null;
+    }
+
+    function selectPresetReason(reason) {
+      if (!pendingAction) return;
+      const { studentId, type } = pendingAction;
+      closeReasonModal();
+      applyPointChange(studentId, type, reason);
+    }
+
+    function confirmCustomReason() {
+      if (!pendingAction) return;
+      const val = document.getElementById("customReasonInput").value.trim();
+      const { studentId, type } = pendingAction;
+      closeReasonModal();
+      applyPointChange(studentId, type, val || (type === "reward" ? "상점 부여" : "벌점 부여"));
+    }
+
+    // 단계 도달 확인 및 완료(리셋) 처리
+    function getReachedMilestones() {
+      const alerts = [];
+      const sortedRewards = [...appState.rewardMilestones].sort((a, b) => b.points - a.points);
+      const sortedPenalties = [...appState.penaltyMilestones].sort((a, b) => b.points - a.points);
+
+      appState.students.forEach(s => {
+        const matchedR = sortedRewards.find(m => s.reward >= m.points);
+        if (matchedR) {
+          alerts.push({ student: s, type: "reward", milestone: matchedR });
         }
-
-        // 보상/벌칙 도달 알림 배너 렌더링
-        function renderActionAlerts() {
-            const container = document.getElementById('actionAlertContainer');
-            const list = document.getElementById('actionAlertList');
-            list.innerHTML = '';
-
-            const alerts = [];
-            appState.students.forEach(stu => {
-                const reachedMerit = getReachedTier(stu.merit, appState.settings.meritTiers);
-                if (reachedMerit) {
-                    alerts.push({ student: stu, kind: 'merit', tier: reachedMerit });
-                }
-                const reachedDemerit = getReachedTier(stu.demerit, appState.settings.demeritTiers);
-                if (reachedDemerit) {
-                    alerts.push({ student: stu, kind: 'demerit', tier: reachedDemerit });
-                }
-            });
-
-            if (alerts.length === 0) {
-                container.classList.add('hidden');
-                return;
-            }
-
-            container.classList.remove('hidden');
-            alerts.forEach(item => {
-                const isMerit = item.kind === 'merit';
-                const card = document.createElement('div');
-                card.className = `flex items-center justify-between p-3 rounded-xl border bg-white shadow-xs ${isMerit ? 'border-sky-300' : 'border-orange-300'}`;
-                card.innerHTML = `
-                    <div class="min-w-0 pr-2">
-                        <div class="flex items-center gap-1.5">
-                            <span class="px-2 py-0.5 rounded text-[11px] font-extrabold ${isMerit ? 'bg-sky-100 text-sky-700' : 'bg-orange-100 text-orange-700'}">
-                                ${isMerit ? `상점 ${item.student.merit}점` : `벌점 ${item.student.demerit}점`}
-                            </span>
-                            <span class="font-extrabold text-sm text-slate-900 truncate">${item.student.number}번 ${item.student.name}</span>
-                        </div>
-                        <p class="text-xs font-bold mt-1 truncate ${isMerit ? 'text-sky-800' : 'text-orange-800'}">
-                            ${isMerit ? '🎁' : '⚠️'} ${item.tier.label} (${item.tier.points}점 기준)
-                        </p>
-                    </div>
-                    <button onclick="openResetModal('${item.student.id}', '${item.kind}')" class="shrink-0 px-3 py-2 rounded-lg text-xs font-extrabold text-white shadow-xs transition-transform active:scale-95 ${isMerit ? 'bg-sky-600 hover:bg-sky-700' : 'bg-orange-600 hover:bg-orange-700'}">
-                        ${isMerit ? '상품 지급' : '벌칙 완료'}
-                    </button>
-                `;
-                list.appendChild(card);
-            });
+        const matchedP = sortedPenalties.find(m => s.penalty >= m.points);
+        if (matchedP) {
+          alerts.push({ student: s, type: "penalty", milestone: matchedP });
         }
-
-        // 학생 분할 막대 카드 그리드 렌더링
-        function renderStudentGrid() {
-            const grid = document.getElementById('studentGrid');
-            const filter = document.getElementById('studentFilter').value;
-            grid.innerHTML = '';
-
-            let displayStudents = [...appState.students];
-
-            // 필터링 및 정렬
-            if (filter === 'actionRequired') {
-                displayStudents = displayStudents.filter(s => 
-                    getReachedTier(s.merit, appState.settings.meritTiers) || 
-                    getReachedTier(s.demerit, appState.settings.demeritTiers)
-                );
-            } else if (filter === 'meritHigh') {
-                displayStudents.sort((a, b) => b.merit - a.merit || a.number - b.number);
-            } else if (filter === 'demeritHigh') {
-                displayStudents.sort((a, b) => b.demerit - a.demerit || a.number - b.number);
-            } else {
-                displayStudents.sort((a, b) => a.number - b.number);
-            }
-
-            if (displayStudents.length === 0) {
-                grid.innerHTML = `
-                    <div class="col-span-full bg-white rounded-2xl p-10 text-center border border-slate-200 text-slate-500">
-                        <p class="font-bold text-base mb-1">표시할 학생이 없습니다.</p>
-                        <p class="text-xs">필터를 변경하거나 [학생/단계 설정] 탭에서 학생을 추가해주세요.</p>
-                    </div>
-                `;
-                return;
-            }
-
-            displayStudents.forEach(stu => {
-                const reachedMerit = getReachedTier(stu.merit, appState.settings.meritTiers);
-                const reachedDemerit = getReachedTier(stu.demerit, appState.settings.demeritTiers);
-                const hasAction = reachedMerit || reachedDemerit;
-
-                const nextMerit = getNextTier(stu.merit, appState.settings.meritTiers);
-                const nextDemerit = getNextTier(stu.demerit, appState.settings.demeritTiers);
-
-                const meritProgress = nextMerit ? Math.min(100, Math.round((stu.merit / nextMerit.points) * 100)) : 0;
-                const demeritProgress = nextDemerit ? Math.min(100, Math.round((stu.demerit / nextDemerit.points) * 100)) : 0;
-
-                const card = document.createElement('div');
-                card.id = `card_${stu.id}`;
-                card.className = `split-bar-card relative rounded-2xl overflow-hidden border-2 bg-white shadow-xs ${hasAction ? 'border-amber-400 goal-reached-glow' : 'border-slate-200'}`;
-
-                card.innerHTML = `
-                    <!-- 상단 도달 배지 영역 (도달 시 표시) -->
-                    ${hasAction ? `
-                        <div class="bg-amber-100/90 px-3 py-1 flex items-center justify-between gap-2 border-b border-amber-200">
-                            <div class="flex items-center gap-1.5 text-[11px] font-extrabold text-amber-900 truncate">
-                                <span>🔔 목표 도달:</span>
-                                ${reachedMerit ? `<span class="text-sky-700">[상점: ${reachedMerit.label}]</span>` : ''}
-                                ${reachedDemerit ? `<span class="text-orange-700">[벌점: ${reachedDemerit.label}]</span>` : ''}
-                            </div>
-                            <div class="flex items-center gap-1 shrink-0">
-                                ${reachedMerit ? `<button onclick="event.stopPropagation(); openResetModal('${stu.id}', 'merit')" class="bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-extrabold px-2 py-0.5 rounded">지급/리셋</button>` : ''}
-                                ${reachedDemerit ? `<button onclick="event.stopPropagation(); openResetModal('${stu.id}', 'demerit')" class="bg-orange-600 hover:bg-orange-700 text-white text-[10px] font-extrabold px-2 py-0.5 rounded">벌칙/리셋</button>` : ''}
-                            </div>
-                        </div>
-                    ` : ''}
-
-                    <!-- 좌우 분할 막대 버튼 본체 -->
-                    <div class="relative h-20 flex items-stretch select-none">
-                        
-                        <!-- 왼쪽 영역: 상점 +1 클릭 존 -->
-                        <button type="button" onclick="handleBarClick(event, '${stu.id}', 'merit')" 
-                            class="zone-merit flex-1 flex flex-col justify-between items-start p-3 text-left border-r border-slate-300/60 focus:outline-none cursor-pointer group"
-                            title="${stu.name} 상점 +1">
-                            <span class="inline-flex items-center gap-1 text-xs font-extrabold text-sky-800 bg-white/70 px-2 py-0.5 rounded-md shadow-2xs group-hover:bg-white">
-                                + 상점
-                            </span>
-                            <div class="flex items-baseline gap-1">
-                                <span class="text-2xl font-black text-sky-700 leading-none">${stu.merit}</span>
-                                <span class="text-[11px] font-bold text-sky-600">점</span>
-                            </div>
-                        </button>
-
-                        <!-- 오른쪽 영역: 벌점 +1 클릭 존 -->
-                        <button type="button" onclick="handleBarClick(event, '${stu.id}', 'demerit')" 
-                            class="zone-demerit flex-1 flex flex-col justify-between items-end p-3 text-right focus:outline-none cursor-pointer group"
-                            title="${stu.name} 벌점 +1">
-                            <span class="inline-flex items-center gap-1 text-xs font-extrabold text-orange-800 bg-white/70 px-2 py-0.5 rounded-md shadow-2xs group-hover:bg-white">
-                                벌점 +
-                            </span>
-                            <div class="flex items-baseline gap-1">
-                                <span class="text-2xl font-black text-orange-700 leading-none">${stu.demerit}</span>
-                                <span class="text-[11px] font-bold text-orange-600">점</span>
-                            </div>
-                        </button>
-
-                        <!-- 중앙 플로팅 학생 이름표 (클릭 통과 처리하여 좌우 버튼 방해 안 함) -->
-                        <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
-                            <div class="bg-white/95 backdrop-blur-xs px-4 py-1.5 rounded-2xl shadow-md border border-slate-200/80 flex flex-col items-center min-w-[105px]">
-                                <span class="text-[10px] font-bold text-slate-400 leading-tight">${stu.number}번</span>
-                                <span class="text-base sm:text-lg font-black text-slate-900 tracking-tight leading-snug">${stu.name}</span>
-                            </div>
-                        </div>
-
-                    </div>
-
-                    <!-- 하단 미니 진행률 게이지 바 -->
-                    <div class="h-1.5 w-full flex bg-slate-100">
-                        <div class="w-1/2 flex justify-start bg-sky-100/50 border-r border-slate-200">
-                            <div class="bg-sky-500 h-full transition-all duration-300" style="width: ${meritProgress}%"></div>
-                        </div>
-                        <div class="w-1/2 flex justify-end bg-orange-100/50">
-                            <div class="bg-orange-500 h-full transition-all duration-300" style="width: ${demeritProgress}%"></div>
-                        </div>
-                    </div>
-                `;
-
-                grid.appendChild(card);
-            });
-        }
-
-        // 막대 좌/우 클릭 핸들러
-        function handleBarClick(event, studentId, type) {
-            const student = appState.students.find(s => s.id === studentId);
-            if (!student) return;
-
-            if (appState.settings.clickMode === 'instant') {
-                // 즉시 반영 모드
-                spawnFloatingEffect(event, type === 'merit' ? '+1 상점' : '+1 벌점', type);
-                applyScoreChange(studentId, type, 1, type === 'merit' ? '상점 부여 (즉시)' : '벌점 부여 (즉시)');
-            } else {
-                // 사유 선택 모달 열기
-                openReasonModal(student, type);
-            }
-        }
-
-        // 클릭 위치에 플로팅 애니메이션 텍스트 표시
-        function spawnFloatingEffect(event, text, type) {
-            const el = document.createElement('div');
-            el.className = `floating-score text-base ${type === 'merit' ? 'text-sky-600' : 'text-orange-600'}`;
-            el.textContent = text;
-            
-            const x = event.clientX || (event.touches && event.touches[0].clientX) || window.innerWidth / 2;
-            const y = event.clientY || (event.touches && event.touches[0].clientY) || window.innerHeight / 2;
-            
-            el.style.left = `${x - 24}px`;
-            el.style.top = `${y - 20}px`;
-            document.body.appendChild(el);
-            
-            setTimeout(() => el.remove(), 700);
-        }
-
-        // 실제 점수 변경 및 로그 기록
-        function applyScoreChange(studentId, type, amount, reason) {
-            const student = appState.students.find(s => s.id === studentId);
-            if (!student) return;
-
-            // 실행 취소를 위해 이전 상태 백업
-            lastActionSnapshot = JSON.stringify(appState);
-            updateUndoButton();
-
-            const prevMerit = student.merit;
-            const prevDemerit = student.demerit;
-
-            if (type === 'merit') {
-                student.merit += amount;
-            } else {
-                student.demerit += amount;
-            }
-
-            // 로그 기록
-            const logEntry = {
-                id: 'log_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-                date: getTodayStr(),
-                time: getTimeStr(),
-                studentId: student.id,
-                studentNumber: student.number,
-                studentName: student.name,
-                type: type, // 'merit' | 'demerit'
-                delta: amount,
-                reason: reason || (type === 'merit' ? '상점 부여' : '벌점 부여')
-            };
-            appState.logs.unshift(logEntry);
-
-            saveState();
-            renderAll();
-
-            // 새롭게 단계에 도달했는지 체크하여 알림 토스트 띄우기
-            if (type === 'merit') {
-                const prevTier = getReachedTier(prevMerit, appState.settings.meritTiers);
-                const currTier = getReachedTier(student.merit, appState.settings.meritTiers);
-                if (currTier && (!prevTier || currTier.id !== prevTier.id)) {
-                    showToast(`🎉 ${student.number}번 ${student.name} 학생이 상점 ${currTier.points}점 목표 [${currTier.label}]에 도달했습니다!`, "success");
-                }
-            } else {
-                const prevTier = getReachedTier(prevDemerit, appState.settings.demeritTiers);
-                const currTier = getReachedTier(student.demerit, appState.settings.demeritTiers);
-                if (currTier && (!prevTier || currTier.id !== prevTier.id)) {
-                    showToast(`⚠️ ${student.number}번 ${student.name} 학생이 벌점 ${currTier.points}점 기준 [${currTier.label}]에 도달했습니다!`, "warning");
-                }
-            }
-        }
-
-        // 실행 취소 버튼 활성화 제어
-        function updateUndoButton() {
-            const btn = document.getElementById('undoBtn');
-            if (lastActionSnapshot) {
-                btn.disabled = false;
-                btn.className = "flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold bg-amber-100 hover:bg-amber-200 text-amber-900 cursor-pointer transition-all shadow-2xs";
-            } else {
-                btn.disabled = true;
-                btn.className = "flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold bg-slate-100 text-slate-400 cursor-not-allowed transition-all";
-            }
-        }
-
-        // 방금 작업 실행 취소
-        function undoLastAction() {
-            if (!lastActionSnapshot) return;
-            appState = JSON.parse(lastActionSnapshot);
-            lastActionSnapshot = null;
-            saveState();
-            updateUndoButton();
-            renderAll();
-            showToast("방금 입력한 내역이 실행 취소되었습니다.", "info");
-        }
-
-        // ==========================================
-        // 사유 선택 모달 관련 함수
-        // ==========================================
-        function openReasonModal(student, type) {
-            pendingReasonContext = { studentId: student.id, type };
-            const isMerit = type === 'merit';
-
-            const badge = document.getElementById('reasonModalBadge');
-            badge.textContent = isMerit ? '상점 부여' : '벌점 부여';
-            badge.className = `px-2.5 py-1 rounded-lg text-xs font-extrabold ${isMerit ? 'bg-sky-100 text-sky-700' : 'bg-orange-100 text-orange-700'}`;
-
-            document.getElementById('reasonModalTitle').textContent = `${student.number}번 ${student.name}`;
-            document.getElementById('customPointAmount').value = "1";
-            document.getElementById('customReasonInput').value = "";
-
-            const confirmBtn = document.getElementById('confirmCustomScoreBtn');
-            confirmBtn.className = `px-5 py-2 rounded-xl text-sm font-bold text-white shadow-sm ${isMerit ? 'bg-sky-600 hover:bg-sky-700' : 'bg-orange-600 hover:bg-orange-700'}`;
-
-            const presetContainer = document.getElementById('reasonPresetButtons');
-            presetContainer.innerHTML = '';
-            const reasons = isMerit ? appState.settings.meritReasons : appState.settings.demeritReasons;
-
-            reasons.forEach(reason => {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = `px-3 py-2 rounded-xl text-xs font-bold border transition-all active:scale-95 ${
-                    isMerit 
-                    ? 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200' 
-                    : 'bg-orange-50 hover:bg-orange-100 text-orange-800 border-orange-200'
-                }`;
-                btn.textContent = `+1 ${reason}`;
-                btn.onclick = () => {
-                    applyScoreChange(student.id, type, 1, reason);
-                    closeModal('reasonModal');
-                    showToast(`${student.name}: ${reason} (+1)`, isMerit ? "success" : "warning");
-                };
-                presetContainer.appendChild(btn);
-            });
-
-            document.getElementById('reasonModal').classList.remove('hidden');
-        }
-
-        function submitCustomReasonScore() {
-            if (!pendingReasonContext) return;
-            const amount = parseInt(document.getElementById('customPointAmount').value, 10) || 1;
-            const reason = document.getElementById('customReasonInput').value.trim() || (pendingReasonContext.type === 'merit' ? '상점 부여' : '벌점 부여');
-            
-            applyScoreChange(pendingReasonContext.studentId, pendingReasonContext.type, amount, reason);
-            closeModal('reasonModal');
-            showToast(`점수가 반영되었습니다 (+${amount}점)`, "info");
-        }
-
-        // ==========================================
-        // 보상 지급 / 벌칙 수행 완료 & 리셋 모달
-        // ==========================================
-        function openResetModal(studentId, kind) {
-            const student = appState.students.find(s => s.id === studentId);
-            if (!student) return;
-
-            const isMerit = kind === 'merit';
-            const tier = isMerit 
-                ? getReachedTier(student.merit, appState.settings.meritTiers) 
-                : getReachedTier(student.demerit, appState.settings.demeritTiers);
-
-            if (!tier) return;
-
-            pendingResetContext = { studentId, kind, tier };
-
-            const tag = document.getElementById('resetModalTag');
-            tag.textContent = isMerit ? '🎁 상점 보상 대상' : '⚠️ 벌점 벌칙 대상';
-            tag.className = `px-3 py-1 rounded-full text-xs font-extrabold ${isMerit ? 'bg-sky-100 text-sky-700' : 'bg-orange-100 text-orange-700'}`;
-
-            document.getElementById('resetModalTitle').textContent = `${student.number}번 ${student.name} 학생`;
-            document.getElementById('resetModalDesc').innerHTML = isMerit
-                ? `현재 누적 상점 <strong>${student.merit}점</strong>으로 <strong>[${tier.label}]</strong> 보상 기준(${tier.points}점)에 도달했습니다.`
-                : `현재 누적 벌점 <strong>${student.demerit}점</strong>으로 <strong>[${tier.label}]</strong> 벌칙 기준(${tier.points}점)에 도달했습니다.`;
-
-            document.getElementById('deductOptionLabel').textContent = `해당 단계 기준 점수(${tier.points}점)만 차감하기`;
-            
-            // 기본 선택 옵션 적용
-            const defaultMode = appState.settings.defaultResetMode || 'zero';
-            document.querySelector(`input[name="resetOption"][value="${defaultMode}"]`).checked = true;
-
-            const confirmBtn = document.getElementById('confirmResetBtn');
-            confirmBtn.className = `px-5 py-2.5 rounded-xl text-sm font-bold text-white shadow-sm flex items-center gap-1.5 ${isMerit ? 'bg-sky-600 hover:bg-sky-700' : 'bg-orange-600 hover:bg-orange-700'}`;
-            document.getElementById('confirmResetBtnText').textContent = isMerit ? '상품 지급 완료 및 리셋' : '벌칙 수행 완료 및 리셋';
-
-            document.getElementById('resetActionModal').classList.remove('hidden');
-            lucide.createIcons();
-        }
-
-        function executeTierReset() {
-            if (!pendingResetContext) return;
-            const { studentId, kind, tier } = pendingResetContext;
-            const student = appState.students.find(s => s.id === studentId);
-            if (!student) return;
-
-            const resetMode = document.querySelector('input[name="resetOption"]:checked').value;
-            const isMerit = kind === 'merit';
-
-            lastActionSnapshot = JSON.stringify(appState);
-            updateUndoButton();
-
-            let deductedAmount = 0;
-            if (isMerit) {
-                if (resetMode === 'zero') {
-                    deductedAmount = student.merit;
-                    student.merit = 0;
-                } else {
-                    deductedAmount = Math.min(student.merit, tier.points);
-                    student.merit = Math.max(0, student.merit - tier.points);
-                }
-                student.rewardCount = (student.rewardCount || 0) + 1;
-            } else {
-                if (resetMode === 'zero') {
-                    deductedAmount = student.demerit;
-                    student.demerit = 0;
-                } else {
-                    deductedAmount = Math.min(student.demerit, tier.points);
-                    student.demerit = Math.max(0, student.demerit - tier.points);
-                }
-                student.penaltyCount = (student.penaltyCount || 0) + 1;
-            }
-
-            // 리셋 이력 로그 추가
-            appState.logs.unshift({
-                id: 'log_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
-                date: getTodayStr(),
-                time: getTimeStr(),
-                studentId: student.id,
-                studentNumber: student.number,
-                studentName: student.name,
-                type: isMerit ? 'reset_merit' : 'reset_demerit',
-                delta: -deductedAmount,
-                reason: isMerit 
-                    ? `[상품지급 완료] ${tier.label} (${resetMode === 'zero' ? '전체 리셋' : tier.points + '점 차감'})` 
-                    : `[벌칙수행 완료] ${tier.label} (${resetMode === 'zero' ? '전체 리셋' : tier.points + '점 차감'})`
-            });
-
-            saveState();
-            closeModal('resetActionModal');
-            renderAll();
-            showToast(`${student.name} 학생의 ${isMerit ? '상품 지급' : '벌칙 수행'}이 완료되어 점수가 리셋되었습니다.`, "success");
-        }
-
-        // ==========================================
-        // TAB 2: 일자별 기록 조회 및 스프레드시트(CSV) 내보내기
-        // ==========================================
-        function setFilterAllDates() {
-            document.getElementById('recordDateFilter').value = '';
-            renderRecordsView();
-        }
-
-        function renderRecordsView() {
-            const selectedDate = document.getElementById('recordDateFilter').value; // '' 이면 전체 기간
-            const typeFilter = document.getElementById('logTypeFilter').value;
-
-            document.getElementById('summaryTableTitle').textContent = selectedDate 
-                ? `${selectedDate} 일자 학생별 상벌점 요약` 
-                : `전체 기간 학생별 상벌점 누적 요약`;
-
-            // 1. 기간 필터링된 로그
-            const dateLogs = selectedDate 
-                ? appState.logs.filter(l => l.date === selectedDate)
-                : appState.logs;
-
-            // 2. 학생별 요약 테이블 렌더링
-            const summaryBody = document.getElementById('dailySummaryTableBody');
-            summaryBody.innerHTML = '';
-
-            const sortedStudents = [...appState.students].sort((a, b) => a.number - b.number);
-            sortedStudents.forEach(stu => {
-                let periodMerit = 0;
-                let periodDemerit = 0;
-                dateLogs.forEach(l => {
-                    if (l.studentId === stu.id) {
-                        if (l.type === 'merit') periodMerit += l.delta;
-                        if (l.type === 'demerit') periodDemerit += l.delta;
-                    }
-                });
-                const netScore = periodMerit - periodDemerit;
-
-                const tr = document.createElement('tr');
-                tr.className = "hover:bg-slate-50/80 transition-colors";
-                tr.innerHTML = `
-                    <td class="py-2.5 px-4 font-bold text-slate-500">${stu.number}</td>
-                    <td class="py-2.5 px-4 font-extrabold text-slate-900">${stu.name}</td>
-                    <td class="py-2.5 px-4 font-bold text-sky-600">+${periodMerit}점</td>
-                    <td class="py-2.5 px-4 font-bold text-orange-600">+${periodDemerit}점</td>
-                    <td class="py-2.5 px-4 font-bold ${netScore > 0 ? 'text-emerald-600' : (netScore < 0 ? 'text-rose-600' : 'text-slate-400')}">
-                        ${netScore > 0 ? '+' + netScore : netScore}점
-                    </td>
-                    <td class="py-2.5 px-4 bg-indigo-50/30 font-extrabold text-sky-700">${stu.merit}점</td>
-                    <td class="py-2.5 px-4 bg-indigo-50/30 font-extrabold text-orange-700">${stu.demerit}점</td>
-                    <td class="py-2.5 px-4 text-xs text-slate-600">
-                        상품 <strong>${stu.rewardCount || 0}</strong>회 / 벌칙 <strong>${stu.penaltyCount || 0}</strong>회
-                    </td>
-                `;
-                summaryBody.appendChild(tr);
-            });
-
-            // 3. 상세 타임라인 로그 렌더링
-            let filteredLogs = dateLogs;
-            if (typeFilter === 'merit') {
-                filteredLogs = dateLogs.filter(l => l.type === 'merit');
-            } else if (typeFilter === 'demerit') {
-                filteredLogs = dateLogs.filter(l => l.type === 'demerit');
-            } else if (typeFilter === 'reset') {
-                filteredLogs = dateLogs.filter(l => l.type === 'reset_merit' || l.type === 'reset_demerit');
-            }
-
-            document.getElementById('logCountBadge').textContent = filteredLogs.length;
-            const logBody = document.getElementById('detailedLogTableBody');
-            logBody.innerHTML = '';
-
-            if (filteredLogs.length === 0) {
-                logBody.innerHTML = `
-                    <tr>
-                        <td colspan="7" class="py-8 text-center text-slate-400 font-medium">
-                            해당 조건의 상벌점 기록이 없습니다.
-                        </td>
-                    </tr>
-                `;
-                return;
-            }
-
-            filteredLogs.forEach(log => {
-                let badgeHtml = '';
-                let deltaText = '';
-                if (log.type === 'merit') {
-                    badgeHtml = '<span class="px-2 py-0.5 rounded bg-sky-100 text-sky-700 text-xs font-extrabold">상점</span>';
-                    deltaText = `<span class="font-extrabold text-sky-600">+${log.delta}점</span>`;
-                } else if (log.type === 'demerit') {
-                    badgeHtml = '<span class="px-2 py-0.5 rounded bg-orange-100 text-orange-700 text-xs font-extrabold">벌점</span>';
-                    deltaText = `<span class="font-extrabold text-orange-600">+${log.delta}점</span>`;
-                } else if (log.type === 'reset_merit') {
-                    badgeHtml = '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 text-xs font-extrabold">상품/리셋</span>';
-                    deltaText = `<span class="font-bold text-slate-500">${log.delta}점 (초기화)</span>`;
-                } else {
-                    badgeHtml = '<span class="px-2 py-0.5 rounded bg-purple-100 text-purple-700 text-xs font-extrabold">벌칙/리셋</span>';
-                    deltaText = `<span class="font-bold text-slate-500">${log.delta}점 (초기화)</span>`;
-                }
-
-                const tr = document.createElement('tr');
-                tr.className = "hover:bg-slate-50";
-                tr.innerHTML = `
-                    <td class="py-2.5 px-4 text-xs font-semibold text-slate-600">${log.date}</td>
-                    <td class="py-2.5 px-4 text-xs text-slate-500">${log.time}</td>
-                    <td class="py-2.5 px-4 font-bold text-slate-800">${log.studentNumber}번 ${log.studentName}</td>
-                    <td class="py-2.5 px-4">${badgeHtml}</td>
-                    <td class="py-2.5 px-4">${deltaText}</td>
-                    <td class="py-2.5 px-4 text-slate-700">${log.reason}</td>
-                    <td class="py-2.5 px-4 text-right">
-                        <button onclick="deleteSingleLog('${log.id}')" class="text-xs text-slate-400 hover:text-rose-600 font-semibold px-2 py-1 rounded" title="이 기록 삭제 및 점수 복구">
-                            삭제
-                        </button>
-                    </td>
-                `;
-                logBody.appendChild(tr);
-            });
-        }
-
-        // 개별 로그 삭제 및 점수 역산 반영
-        function deleteSingleLog(logId) {
-            const idx = appState.logs.findIndex(l => l.id === logId);
-            if (idx === -1) return;
-            const log = appState.logs[idx];
-
-            openConfirmModal("기록 삭제 확인", `[${log.date} ${log.studentName} - ${log.reason}] 기록을 삭제하시겠습니까? (현재 누적 점수도 함께 조정됩니다)`, () => {
-                const stu = appState.students.find(s => s.id === log.studentId);
-                if (stu) {
-                    if (log.type === 'merit') stu.merit = Math.max(0, stu.merit - log.delta);
-                    if (log.type === 'demerit') stu.demerit = Math.max(0, stu.demerit - log.delta);
-                    if (log.type === 'reset_merit') stu.merit += Math.abs(log.delta);
-                    if (log.type === 'reset_demerit') stu.demerit += Math.abs(log.delta);
-                }
-                appState.logs.splice(idx, 1);
-                saveState();
-                renderAll();
-                showToast("기록이 삭제되고 점수가 복구되었습니다.", "info");
-            });
-        }
-
-        // 스프레드시트(CSV) 내보내기 (UTF-8 BOM 인코딩으로 엑셀 한글 깨짐 완벽 방지)
-        function exportToCSV(scope) {
-            const selectedDate = document.getElementById('recordDateFilter').value;
-            const targetDate = (scope === 'selected' && selectedDate) ? selectedDate : null;
-
-            const targetLogs = targetDate 
-                ? appState.logs.filter(l => l.date === targetDate)
-                : appState.logs;
-
-            // CSV 이스케이프 헬퍼
-            const esc = (val) => {
-                const str = String(val ?? '');
-                if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-                    return `"${str.replace(/"/g, '""')}"`;
-                }
-                return str;
-            };
-
-            const lines = [];
-            const titleLabel = targetDate ? `${targetDate} 일자` : '전체 기간';
-
-            // 섹션 1: 일자별 / 학생별 집계표
-            lines.push(`[1. ${appState.settings.className} - ${titleLabel} 학생별 상벌점 요약표]`);
-            lines.push(['번호', '이름', '조회기간 상점', '조회기간 벌점', '조회기간 순점수', '현재 누적 상점', '현재 누적 벌점', '누적 상품지급 횟수', '누적 벌칙수행 횟수'].map(esc).join(','));
-
-            const sortedStudents = [...appState.students].sort((a, b) => a.number - b.number);
-            sortedStudents.forEach(stu => {
-                let pMerit = 0;
-                let pDemerit = 0;
-                targetLogs.forEach(l => {
-                    if (l.studentId === stu.id) {
-                        if (l.type === 'merit') pMerit += l.delta;
-                        if (l.type === 'demerit') pDemerit += l.delta;
-                    }
-                });
-                lines.push([
-                    stu.number,
-                    stu.name,
-                    pMerit,
-                    pDemerit,
-                    pMerit - pDemerit,
-                    stu.merit,
-                    stu.demerit,
-                    stu.rewardCount || 0,
-                    stu.penaltyCount || 0
-                ].map(esc).join(','));
-            });
-
-            lines.push(''); // 빈 줄 구분
-
-            // 섹션 2: 일자별 상세 기록 로그
-            lines.push(`[2. ${titleLabel} 일자별 상벌점 및 보상/벌칙 상세 기록]`);
-            lines.push(['날짜', '시간', '번호', '이름', '구분', '점수변동', '상세사유'].map(esc).join(','));
-
-            // 시간순 정렬하여 내보내기
-            const chronologicalLogs = [...targetLogs].reverse();
-            chronologicalLogs.forEach(log => {
-                const typeMap = {
-                    'merit': '상점',
-                    'demerit': '벌점',
-                    'reset_merit': '상품지급(리셋)',
-                    'reset_demerit': '벌칙완료(리셋)'
-                };
-                lines.push([
-                    log.date,
-                    log.time,
-                    log.studentNumber,
-                    log.studentName,
-                    typeMap[log.type] || log.type,
-                    log.delta,
-                    log.reason
-                ].map(esc).join(','));
-            });
-
-            // UTF-8 BOM 추가 (\uFEFF)
-            const csvContent = '\uFEFF' + lines.join('\r\n');
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-
-            const a = document.createElement('a');
-            const fileDateTag = targetDate ? targetDate : `전체기록_${getTodayStr()}`;
-            a.href = url;
-            a.download = `${appState.settings.className}_상벌점기록_${fileDateTag}.csv`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-
-            showToast("엑셀/스프레드시트용 CSV 파일이 다운로드되었습니다!", "success");
-        }
-
-        // ==========================================
-        // TAB 3: 설정 관리 (단계 설정, 학생 명단, 백업)
-        // ==========================================
-        function renderSettingsView() {
-            // 기본 정보 채우기
-            document.getElementById('classNameInput').value = appState.settings.className;
-            document.getElementById('defaultResetMode').value = appState.settings.defaultResetMode || 'zero';
-            document.getElementById('meritReasonsInput').value = appState.settings.meritReasons.join(', ');
-            document.getElementById('demeritReasonsInput').value = appState.settings.demeritReasons.join(', ');
-
-            // 상점 단계 렌더링
-            const meritList = document.getElementById('meritTierList');
-            meritList.innerHTML = '';
-            const sortedMerit = [...appState.settings.meritTiers].sort((a, b) => a.points - b.points);
-            if (sortedMerit.length === 0) {
-                meritList.innerHTML = '<p class="text-xs text-slate-400 py-2">등록된 상점 보상 단계가 없습니다.</p>';
-            } else {
-                sortedMerit.forEach((tier, index) => {
-                    const div = document.createElement('div');
-                    div.className = "flex items-center justify-between bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-xl";
-                    div.innerHTML = `
-                        <div class="flex items-center gap-2.5">
-                            <span class="bg-sky-600 text-white text-xs font-extrabold px-2.5 py-1 rounded-lg">${index + 1}단계 · ${tier.points}점</span>
-                            <span class="text-sm font-bold text-slate-800">🎁 ${tier.label}</span>
-                        </div>
-                        <button onclick="removeTier('merit', '${tier.id}')" class="text-slate-400 hover:text-rose-600 p-1" title="삭제">
-                            <i data-lucide="trash-2" class="w-4 h-4"></i>
-                        </button>
-                    `;
-                    meritList.appendChild(div);
-                });
-            }
-
-            // 벌점 단계 렌더링
-            const demeritList = document.getElementById('demeritTierList');
-            demeritList.innerHTML = '';
-            const sortedDemerit = [...appState.settings.demeritTiers].sort((a, b) => a.points - b.points);
-            if (sortedDemerit.length === 0) {
-                demeritList.innerHTML = '<p class="text-xs text-slate-400 py-2">등록된 벌점 벌칙 단계가 없습니다.</p>';
-            } else {
-                sortedDemerit.forEach((tier, index) => {
-                    const div = document.createElement('div');
-                    div.className = "flex items-center justify-between bg-slate-50 border border-slate-200 px-3.5 py-2.5 rounded-xl";
-                    div.innerHTML = `
-                        <div class="flex items-center gap-2.5">
-                            <span class="bg-orange-600 text-white text-xs font-extrabold px-2.5 py-1 rounded-lg">${index + 1}단계 · ${tier.points}점</span>
-                            <span class="text-sm font-bold text-slate-800">⚠️ ${tier.label}</span>
-                        </div>
-                        <button onclick="removeTier('demerit', '${tier.id}')" class="text-slate-400 hover:text-rose-600 p-1" title="삭제">
-                            <i data-lucide="trash-2" class="w-4 h-4"></i>
-                        </button>
-                    `;
-                    demeritList.appendChild(div);
-                });
-            }
-
-            // 학생 목록 렌더링
-            document.getElementById('studentCountDisplay').textContent = appState.students.length;
-            const stuList = document.getElementById('settingsStudentList');
-            stuList.innerHTML = '';
-            const sortedStudents = [...appState.students].sort((a, b) => a.number - b.number);
-
-            sortedStudents.forEach(stu => {
-                const row = document.createElement('div');
-                row.className = "flex items-center justify-between px-3.5 py-2.5 bg-white hover:bg-slate-50";
-                row.innerHTML = `
-                    <div class="flex items-center gap-3">
-                        <span class="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 font-extrabold text-xs flex items-center justify-center">${stu.number}</span>
-                        <span class="font-bold text-sm text-slate-800">${stu.name}</span>
-                        <span class="text-xs text-slate-400">(상점 ${stu.merit} / 벌점 ${stu.demerit})</span>
-                    </div>
-                    <div class="flex items-center gap-1">
-                        <button onclick="resetStudentScoresManual('${stu.id}')" class="text-xs text-slate-500 hover:text-indigo-600 px-2 py-1 rounded hover:bg-indigo-50 font-semibold" title="점수 0으로 초기화">
-                            점수초기화
-                        </button>
-                        <button onclick="deleteStudent('${stu.id}')" class="text-slate-400 hover:text-rose-600 p-1.5 rounded hover:bg-rose-50" title="학생 삭제">
-                            <i data-lucide="x" class="w-4 h-4"></i>
-                        </button>
-                    </div>
-                `;
-                stuList.appendChild(row);
-            });
-
-            // 다음 번호 자동 제안
-            const maxNum = appState.students.reduce((max, s) => Math.max(max, s.number), 0);
-            document.getElementById('newStudentNum').value = maxNum + 1;
-        }
-
-        // 단계 추가
-        function addTier(kind) {
-            const isMerit = kind === 'merit';
-            const ptsInput = document.getElementById(isMerit ? 'newMeritPoints' : 'newDemeritPoints');
-            const labelInput = document.getElementById(isMerit ? 'newMeritReward' : 'newDemeritPenalty');
-
-            const points = parseInt(ptsInput.value, 10);
-            const label = labelInput.value.trim();
-
-            if (!points || points <= 0 || !label) {
-                showToast("목표 점수와 내용을 모두 입력해주세요.", "warning");
-                return;
-            }
-
-            const targetArray = isMerit ? appState.settings.meritTiers : appState.settings.demeritTiers;
-            targetArray.push({
-                id: 'tier_' + Date.now(),
-                points: points,
-                label: label
-            });
-
-            ptsInput.value = '';
-            labelInput.value = '';
-            saveState();
-            renderAll();
-            showToast(`${points}점 단계 [${label}]가 추가되었습니다.`, "success");
-        }
-
-        // 단계 삭제
-        function removeTier(kind, tierId) {
-            if (kind === 'merit') {
-                appState.settings.meritTiers = appState.settings.meritTiers.filter(t => t.id !== tierId);
-            } else {
-                appState.settings.demeritTiers = appState.settings.demeritTiers.filter(t => t.id !== tierId);
-            }
-            saveState();
-            renderAll();
-            showToast("단계가 삭제되었습니다.", "info");
-        }
-
-        // 사유 프리셋 저장
-        function saveReasonPresets() {
-            const mRaw = document.getElementById('meritReasonsInput').value;
-            const dRaw = document.getElementById('demeritReasonsInput').value;
-
-            appState.settings.meritReasons = mRaw.split(',').map(s => s.trim()).filter(Boolean);
-            appState.settings.demeritReasons = dRaw.split(',').map(s => s.trim()).filter(Boolean);
-
-            saveState();
-            showToast("상벌점 빠른 사유 프리셋이 저장되었습니다.", "success");
-        }
-
-        // 학급 기본 설정 저장
-        function saveClassSettings() {
-            const name = document.getElementById('classNameInput').value.trim();
-            if (name) {
-                appState.settings.className = name;
-            }
-            appState.settings.defaultResetMode = document.getElementById('defaultResetMode').value;
-            saveState();
-            updateHeaderAndModeUI();
-            showToast("학급 설정이 저장되었습니다.", "success");
-        }
-
-        // 개별 학생 추가
-        function addSingleStudent() {
-            const num = parseInt(document.getElementById('newStudentNum').value, 10);
-            const name = document.getElementById('newStudentName').value.trim();
-
-            if (!num || num <= 0 || !name) {
-                showToast("학생 번호와 이름을 입력해주세요.", "warning");
-                return;
-            }
-
-            appState.students.push({
-                id: 'stu_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-                number: num,
-                name: name,
-                merit: 0,
-                demerit: 0,
-                rewardCount: 0,
-                penaltyCount: 0
-            });
-
-            document.getElementById('newStudentName').value = '';
-            saveState();
-            renderAll();
-            showToast(`${num}번 ${name} 학생이 추가되었습니다.`, "success");
-        }
-
-        // 개별 학생 삭제
-        function deleteStudent(studentId) {
-            const stu = appState.students.find(s => s.id === studentId);
-            if (!stu) return;
-
-            openConfirmModal("학생 삭제 확인", `${stu.number}번 ${stu.name} 학생을 명단에서 삭제하시겠습니까?`, () => {
-                appState.students = appState.students.filter(s => s.id !== studentId);
-                saveState();
-                renderAll();
-                showToast("학생이 삭제되었습니다.", "info");
-            });
-        }
-
-        // 개별 학생 점수 수동 초기화
-        function resetStudentScoresManual(studentId) {
-            const stu = appState.students.find(s => s.id === studentId);
-            if (!stu) return;
-
-            openConfirmModal("점수 초기화", `${stu.number}번 ${stu.name} 학생의 상점과 벌점을 0점으로 초기화하시겠습니까?`, () => {
-                stu.merit = 0;
-                stu.demerit = 0;
-                saveState();
-                renderAll();
-                showToast(`${stu.name} 학생의 점수가 0점으로 초기화되었습니다.`, "info");
-            });
-        }
-
-        // 명단 일괄 추가 모달 열기
-        function openBulkAddModal() {
-            document.getElementById('bulkNamesTextarea').value = '';
-            document.getElementById('bulkAddModal').classList.remove('hidden');
-        }
-
-        // 명단 일괄 처리
-        function processBulkAdd(mode) {
-            const raw = document.getElementById('bulkNamesTextarea').value.trim();
-            if (!raw) {
-                showToast("입력된 학생 이름이 없습니다.", "warning");
-                return;
-            }
-
-            const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
-            let startNum = mode === 'replace' ? 1 : (appState.students.reduce((m, s) => Math.max(m, s.number), 0) + 1);
-
-            const parsedStudents = lines.map((line, idx) => {
-                // "1 홍길동" 또는 "1. 홍길동" 형식 파싱
-                const match = line.match(/^(\d+)[\s.)-]*(.+)$/);
-                if (match) {
-                    return {
-                        id: 'stu_' + Date.now() + '_' + idx,
-                        number: parseInt(match[1], 10),
-                        name: match[2].trim(),
-                        merit: 0,
-                        demerit: 0,
-                        rewardCount: 0,
-                        penaltyCount: 0
-                    };
-                } else {
-                    return {
-                        id: 'stu_' + Date.now() + '_' + idx,
-                        number: startNum + idx,
-                        name: line,
-                        merit: 0,
-                        demerit: 0,
-                        rewardCount: 0,
-                        penaltyCount: 0
-                    };
-                }
-            });
-
-            if (mode === 'replace') {
-                appState.students = parsedStudents;
-            } else {
-                appState.students = [...appState.students, ...parsedStudents];
-            }
-
-            saveState();
-            closeModal('bulkAddModal');
-            renderAll();
-            showToast(`총 ${parsedStudents.length}명의 학생 명단이 반영되었습니다.`, "success");
-        }
-
-        // JSON 백업 내보내기
-        function exportJSON() {
-            const dataStr = JSON.stringify(appState, null, 2);
-            const blob = new Blob([dataStr], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `학급상벌점_백업_${getTodayStr()}.json`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-            showToast("JSON 백업 파일이 다운로드되었습니다.", "success");
-        }
-
-        // JSON 백업 불러오기
-        function importJSON(event) {
-            const file = event.target.files[0];
-            if (!file) return;
-
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                try {
-                    const imported = JSON.parse(e.target.result);
-                    if (imported && Array.isArray(imported.students) && imported.settings) {
-                        appState = imported;
-                        saveState();
-                        renderAll();
-                        showToast("백업 데이터를 성공적으로 복원했습니다!", "success");
-                    } else {
-                        showToast("올바른 백업 파일 형식이 아닙니다.", "error");
-                    }
-                } catch (err) {
-                    showToast("파일을 읽는 중 오류가 발생했습니다.", "error");
-                }
-                event.target.value = '';
-            };
-            reader.readAsText(file);
-        }
-
-        // 초기 샘플 데이터로 리셋
-        function confirmFactoryReset() {
-            openConfirmModal("전체 초기화 확인", "모든 상벌점 기록과 학생 명단을 지우고 초기 샘플 데이터로 되돌리시겠습니까?", () => {
-                appState = getDefaultState();
-                lastActionSnapshot = null;
-                updateUndoButton();
-                saveState();
-                renderAll();
-                showToast("초기 샘플 데이터로 복원되었습니다.", "info");
-            });
-        }
-
-        // ==========================================
-        // 공용 모달 및 토스트 알림 유틸리티
-        // ==========================================
-        function closeModal(modalId) {
-            document.getElementById(modalId).classList.add('hidden');
-        }
-
-        function openConfirmModal(title, message, onConfirm) {
-            document.getElementById('confirmModalTitle').textContent = title;
-            document.getElementById('confirmModalMessage').textContent = message;
-            const okBtn = document.getElementById('confirmModalOkBtn');
-            
-            // 기존 이벤트 제거 후 새 핸들러 바인딩
-            const newOkBtn = okBtn.cloneNode(true);
-            okBtn.parentNode.replaceChild(newOkBtn, okBtn);
-            
-            newOkBtn.addEventListener('click', () => {
-                closeModal('customConfirmModal');
-                onConfirm();
-            });
-
-            document.getElementById('customConfirmModal').classList.remove('hidden');
-        }
-
-        function showToast(message, type = 'info') {
-            const container = document.getElementById('toastContainer');
-            const toast = document.createElement('div');
-            
-            const bgMap = {
-                success: 'bg-emerald-600 text-white',
-                warning: 'bg-amber-600 text-white',
-                error: 'bg-rose-600 text-white',
-                info: 'bg-slate-800 text-white'
-            };
-
-            toast.className = `${bgMap[type] || bgMap.info} px-4 py-3 rounded-xl shadow-lg text-sm font-bold flex items-center gap-2 transform transition-all duration-300 translate-y-2 opacity-0 max-w-sm`;
-            toast.textContent = message;
-            container.appendChild(toast);
-
-            requestAnimationFrame(() => {
-                toast.classList.remove('translate-y-2', 'opacity-0');
-            });
-
-            setTimeout(() => {
-                toast.classList.add('opacity-0', 'translate-y-2');
-                setTimeout(() => toast.remove(), 300);
-            }, 3000);
-        }
-    </script>
+      });
+      return alerts;
+    }
+
+    function completeMilestone(studentId, type, milestoneId, resetMode) {
+      const student = appState.students.find(s => s.id === studentId);
+      const list = type === "reward" ? appState.rewardMilestones : appState.penaltyMilestones;
+      const milestone = list.find(m => m.id === milestoneId);
+      if (!student || !milestone) return;
+
+      actionHistoryStack.push(JSON.stringify(appState));
+      document.getElementById("undoBtn").disabled = false;
+
+      if (type === "reward") {
+        student.reward = resetMode === "zero" ? 0 : Math.max(0, student.reward - milestone.points);
+      } else {
+        student.penalty = resetMode === "zero" ? 0 : Math.max(0, student.penalty - milestone.points);
+      }
+
+      appState.completedHistory.unshift({
+        id: "comp_" + Date.now(),
+        date: getTodayStr(),
+        time: getNowTimeStr(),
+        studentName: student.name,
+        type,
+        milestoneTitle: milestone.title,
+        pointsUsed: milestone.points,
+        resetMode: resetMode === "zero" ? "0점 전체 리셋" : `${milestone.points}점 차감`
+      });
+
+      saveState();
+      showToast(`🎉 ${student.name} · [${milestone.title}] 완료 및 점수 리셋!`);
+    }
+
+    // 전체 UI 렌더링
+    function renderAll() {
+      document.getElementById("classTitleDisplay").textContent = appState.className || "우리반 상벌점 보드";
+      renderBoard();
+      if (!document.getElementById("view-logs").classList.contains("hidden")) renderLogs();
+      if (!document.getElementById("view-settings").classList.contains("hidden")) renderSettings();
+    }
+
+    function renderBoard() {
+      const today = getTodayStr();
+      const todayLogs = appState.logs.filter(l => l.date === today);
+      const todayR = todayLogs.filter(l => l.type === "reward").reduce((acc, cur) => acc + cur.delta, 0);
+      const todayP = todayLogs.filter(l => l.type === "penalty").reduce((acc, cur) => acc + cur.delta, 0);
+
+      document.getElementById("totalStudentsCount").textContent = appState.students.length;
+      document.getElementById("todayRewardCount").textContent = todayR;
+      document.getElementById("todayPenaltyCount").textContent = todayP;
+
+      // 단계 도달 알림 배너
+      const alerts = getReachedMilestones();
+      const alertArea = document.getElementById("milestoneAlertArea");
+      if (alerts.length > 0) {
+        alertArea.classList.remove("hidden");
+        alertArea.innerHTML = alerts.map(a => {
+          const isReward = a.type === "reward";
+          return `
+            <div class="p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 shadow-sm ${
+              isReward ? "bg-sky-50 border-sky-300 text-sky-950" : "bg-orange-50 border-orange-300 text-orange-950"
+            }">
+              <div class="flex items-center gap-2.5">
+                <span class="text-xl">${isReward ? "🎁" : "⚠️"}</span>
+                <div>
+                  <span class="font-bold text-sm">${a.student.name}</span>
+                  <span class="text-xs ml-1 px-2 py-0.5 rounded-full font-bold ${
+                    isReward ? "bg-sky-200 text-sky-900" : "bg-orange-200 text-orange-900"
+                  }">
+                    ${isReward ? `상점 ${a.student.reward}점` : `벌점 ${a.student.penalty}점`} 달성
+                  </span>
+                  <p class="text-xs mt-0.5 font-medium">단계 목표: <strong>${a.milestone.title}</strong> (${a.milestone.points}점 기준)</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="completeMilestone('${a.student.id}', '${a.type}', '${a.milestone.id}', 'deduct')"
+                  class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300 hover:bg-slate-50 transition">
+                  ${a.milestone.points}점만 차감
+                </button>
+                <button onclick="completeMilestone('${a.student.id}', '${a.type}', '${a.milestone.id}', 'zero')"
+                  class="px-3 py-1.5 rounded-lg text-xs font-bold text-white shadow-sm transition ${
+                    isReward ? "bg-sky-600 hover:bg-sky-700" : "bg-orange-600 hover:bg-orange-700"
+                  }">
+                  ${isReward ? "상품 지급 완료 (0점 리셋)" : "벌칙 수행 완료 (0점 리셋)"}
+                </button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      } else {
+        alertArea.classList.add("hidden");
+        alertArea.innerHTML = "";
+      }
+
+      // 학생 분할 막대 카드 렌더링
+      const grid = document.getElementById("studentGrid");
+      if (appState.students.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full bg-white rounded-xl p-10 text-center border border-dashed border-slate-300 space-y-2">
+            <p class="text-slate-500 font-medium">등록된 학생이 없습니다.</p>
+            <button onclick="switchTab('settings')" class="px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-lg">
+              학생 명단 등록하러 가기
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      const sortedRewards = [...appState.rewardMilestones].sort((a, b) => b.points - a.points);
+      const sortedPenalties = [...appState.penaltyMilestones].sort((a, b) => b.points - a.points);
+
+      grid.innerHTML = appState.students.map(s => {
+        const hasRewardBadge = sortedRewards.find(m => s.reward >= m.points);
+        const hasPenaltyBadge = sortedPenalties.find(m => s.penalty >= m.points);
+
+        return `
+          <div class="relative bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden h-24 flex select-none group">
+            <!-- 상단 도달 배지 -->
+            ${(hasRewardBadge || hasPenaltyBadge) ? `
+              <div class="absolute top-1.5 left-1/2 -translate-x-1/2 z-20 flex gap-1 pointer-events-none">
+                ${hasRewardBadge ? `<span class="px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-yellow-300 text-yellow-950 shadow-sm">🎁 ${hasRewardBadge.title}</span>` : ""}
+                ${hasPenaltyBadge ? `<span class="px-2 py-0.5 text-[10px] font-extrabold rounded-full bg-rose-600 text-white shadow-sm">⚠️ ${hasPenaltyBadge.title}</span>` : ""}
+              </div>
+            ` : ""}
+
+            <!-- 왼쪽: 상점 영역 (파랑/하늘색) -->
+            <button onclick="handleStudentClick('${s.id}', 'reward')"
+              title="${s.name} 상점 +1"
+              class="split-btn-left w-1/2 h-full bg-gradient-to-br from-sky-400 to-blue-500 hover:from-sky-500 hover:to-blue-600 text-white flex flex-col justify-between p-3 text-left transition cursor-pointer">
+              <span class="text-[11px] font-bold opacity-90">상점 +1</span>
+              <span class="text-2xl font-black tracking-tight">${s.reward}</span>
+            </button>
+
+            <!-- 오른쪽: 벌점 영역 (주황/코랄색) -->
+            <button onclick="handleStudentClick('${s.id}', 'penalty')"
+              title="${s.name} 벌점 +1"
+              class="split-btn-right w-1/2 h-full bg-gradient-to-bl from-amber-400 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-white flex flex-col justify-between items-end p-3 text-right transition cursor-pointer">
+              <span class="text-[11px] font-bold opacity-90">벌점 +1</span>
+              <span class="text-2xl font-black tracking-tight">${s.penalty}</span>
+            </button>
+
+            <!-- 중앙 학생 이름표 (클릭 통과) -->
+            <div class="pointer-events-none absolute inset-0 flex items-center justify-center z-10">
+              <div class="bg-white/95 backdrop-blur-sm px-3.5 py-1.5 rounded-xl shadow-md border border-slate-200/80 max-w-[62%] text-center">
+                <span class="font-extrabold text-slate-900 text-sm sm:text-base truncate block">${s.name}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    // 일자별 기록 탭 렌더링
+    function setLogFilterAll() {
+      document.getElementById("logDateFilter").value = "";
+      renderLogs();
+    }
+
+    function renderLogs() {
+      const selectedDate = document.getElementById("logDateFilter").value;
+      const filteredLogs = selectedDate
+        ? appState.logs.filter(l => l.date === selectedDate)
+        : appState.logs;
+
+      document.getElementById("summaryTableTitle").textContent = selectedDate
+        ? `${selectedDate} 학생별 상벌점 집계`
+        : "전체 누적 기간 학생별 집계";
+
+      // 집계 테이블
+      const tbody = document.getElementById("dailySummaryBody");
+      tbody.innerHTML = appState.students.map((s, idx) => {
+        const sLogs = filteredLogs.filter(l => l.studentId === s.id);
+        const periodR = sLogs.filter(l => l.type === "reward").reduce((a, b) => a + b.delta, 0);
+        const periodP = sLogs.filter(l => l.type === "penalty").reduce((a, b) => a + b.delta, 0);
+
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 text-slate-500">${idx + 1}</td>
+            <td class="px-4 py-2.5 font-bold text-slate-900">${s.name}</td>
+            <td class="px-4 py-2.5 font-bold text-sky-600">+${periodR}</td>
+            <td class="px-4 py-2.5 font-bold text-orange-600">+${periodP}</td>
+            <td class="px-4 py-2.5 font-semibold text-slate-700">${s.reward}점</td>
+            <td class="px-4 py-2.5 font-semibold text-slate-700">${s.penalty}점</td>
+          </tr>
+        `;
+      }).join("");
+
+      // 상세 부여 내역
+      const detailList = document.getElementById("detailedLogList");
+      if (filteredLogs.length === 0) {
+        detailList.innerHTML = `<p class="text-xs text-slate-400 text-center py-8">해당 기간의 기록이 없습니다.</p>`;
+      } else {
+        detailList.innerHTML = filteredLogs.map(l => `
+          <div class="flex items-center justify-between px-3 py-2 text-xs hover:bg-slate-50 rounded-lg">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded font-bold ${
+                l.type === "reward" ? "bg-sky-100 text-sky-700" : "bg-orange-100 text-orange-700"
+              }">${l.type === "reward" ? "상점 +1" : "벌점 +1"}</span>
+              <span class="font-bold text-slate-800">${l.studentName}</span>
+              <span class="text-slate-500">· ${l.reason}</span>
+            </div>
+            <span class="text-slate-400">${l.date} ${l.time}</span>
+          </div>
+        `).join("");
+      }
+
+      // 완료 이력
+      const compList = document.getElementById("completedHistoryList");
+      const filteredComp = selectedDate
+        ? appState.completedHistory.filter(c => c.date === selectedDate)
+        : appState.completedHistory;
+
+      if (filteredComp.length === 0) {
+        compList.innerHTML = `<p class="text-xs text-slate-400 text-center py-8">완료된 상품/벌칙 이력이 없습니다.</p>`;
+      } else {
+        compList.innerHTML = filteredComp.map(c => `
+          <div class="flex items-center justify-between px-3 py-2 text-xs hover:bg-slate-50 rounded-lg">
+            <div>
+              <span class="font-bold ${c.type === "reward" ? "text-sky-700" : "text-orange-700"}">
+                ${c.type === "reward" ? "🎁 상품" : "⚠️ 벌칙"}
+              </span>
+              <span class="font-bold text-slate-900 ml-1">${c.studentName}</span>
+              <span class="text-slate-600">· ${c.milestoneTitle} (${c.resetMode})</span>
+            </div>
+            <span class="text-slate-400">${c.date} ${c.time}</span>
+          </div>
+        `).join("");
+      }
+    }
+
+    // CSV 엑셀 내보내기 (UTF-8 BOM 적용)
+    function exportToCSV(scope) {
+      const selectedDate = document.getElementById("logDateFilter").value;
+      const targetLogs = (scope === "selected" && selectedDate)
+        ? appState.logs.filter(l => l.date === selectedDate)
+        : appState.logs;
+
+      let csvContent = "\uFEFF"; // 한글 깨짐 방지 BOM
+      csvContent += "일자,시간,학생이름,구분,변동점수,사유\n";
+
+      targetLogs.forEach(l => {
+        const typeStr = l.type === "reward" ? "상점" : "벌점";
+        const row = [l.date, l.time, l.studentName, typeStr, l.delta, `"${(l.reason || "").replace(/"/g, '""')}"`].join(",");
+        csvContent += row + "\n";
+      });
+
+      csvContent += "\n[학생별 현재 누적 현황]\n";
+      csvContent += "학생이름,현재상점,현재벌점\n";
+      appState.students.forEach(s => {
+        csvContent += `${s.name},${s.reward},${s.penalty}\n`;
+      });
+
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const fileName = (scope === "selected" && selectedDate)
+        ? `상벌점기록_${selectedDate}.csv`
+        : `상벌점기록_전체누적_${getTodayStr()}.csv`;
+
+      link.setAttribute("href", url);
+      link.setAttribute("download", fileName);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast(`📥 ${fileName} 파일이 저장되었습니다.`);
+    }
+
+    // 설정 탭 렌더링 및 관리 함수
+    function renderSettings() {
+      document.getElementById("classNameInput").value = appState.className;
+      document.getElementById("settingsStudentCount").textContent = appState.students.length;
+
+      document.getElementById("settingsStudentList").innerHTML = appState.students.map(s => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800">
+          ${s.name}
+          <button onclick="removeStudent('${s.id}')" class="text-slate-400 hover:text-rose-600 font-bold">&times;</button>
+        </span>
+      `).join("");
+
+      document.getElementById("rewardMilestonesList").innerHTML = appState.rewardMilestones
+        .sort((a, b) => a.points - b.points)
+        .map(m => `
+          <li class="flex items-center justify-between p-2.5 rounded-lg bg-sky-50 border border-sky-100 text-xs">
+            <span><strong class="text-sky-700">${m.points}점</strong> 도달 시 → <strong>${m.title}</strong></span>
+            <button onclick="removeMilestone('reward', '${m.id}')" class="text-slate-400 hover:text-rose-600 font-bold px-1">삭제</button>
+          </li>
+        `).join("");
+
+      document.getElementById("penaltyMilestonesList").innerHTML = appState.penaltyMilestones
+        .sort((a, b) => a.points - b.points)
+        .map(m => `
+          <li class="flex items-center justify-between p-2.5 rounded-lg bg-orange-50 border border-orange-100 text-xs">
+            <span><strong class="text-orange-700">${m.points}점</strong> 도달 시 → <strong>${m.title}</strong></span>
+            <button onclick="removeMilestone('penalty', '${m.id}')" class="text-slate-400 hover:text-rose-600 font-bold px-1">삭제</button>
+          </li>
+        `).join("");
+
+      document.getElementById("rewardReasonsList").innerHTML = appState.rewardReasons.map((r, i) => `
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 text-sky-800 text-xs font-medium">
+          ${r} <button onclick="removeReason('reward', ${i})" class="text-sky-400 hover:text-rose-600 font-bold">&times;</button>
+        </span>
+      `).join("");
+
+      document.getElementById("penaltyReasonsList").innerHTML = appState.penaltyReasons.map((r, i) => `
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 text-orange-800 text-xs font-medium">
+          ${r} <button onclick="removeReason('penalty', ${i})" class="text-orange-400 hover:text-rose-600 font-bold">&times;</button>
+        </span>
+      `).join("");
+    }
+
+    function saveClassName() {
+      const val = document.getElementById("classNameInput").value.trim();
+      if (!val) return;
+      appState.className = val;
+      saveState();
+      showToast("학급 이름이 저장되었습니다.");
+    }
+
+    function parseStudentNames(rawText) {
+      return rawText
+        .split(/[\n,]+/)
+        .map(name => name.trim())
+        .filter(name => name.length > 0);
+    }
+
+    function addBulkStudents() {
+      const names = parseStudentNames(document.getElementById("bulkStudentsInput").value);
+      if (names.length === 0) return;
+
+      names.forEach((name, idx) => {
+        appState.students.push({
+          id: "stu_" + Date.now() + "_" + idx + "_" + Math.random().toString(36).slice(2, 5),
+          name,
+          reward: 0,
+          penalty: 0
+        });
+      });
+      document.getElementById("bulkStudentsInput").value = "";
+      saveState();
+      showToast(`${names.length}명의 학생이 추가되었습니다.`);
+    }
+
+    function replaceAllStudents() {
+      const names = parseStudentNames(document.getElementById("bulkStudentsInput").value);
+      if (names.length === 0) return;
+
+      appState.students = names.map((name, idx) => ({
+        id: "stu_" + Date.now() + "_" + idx,
+        name,
+        reward: 0,
+        penalty: 0
+      }));
+      document.getElementById("bulkStudentsInput").value = "";
+      saveState();
+      showToast(`학생 명단이 ${names.length}명으로 교체되었습니다.`);
+    }
+
+    function removeStudent(id) {
+      appState.students = appState.students.filter(s => s.id !== id);
+      saveState();
+    }
+
+    function addMilestone(type) {
+      const ptsInput = document.getElementById(type === "reward" ? "newRewardPoints" : "newPenaltyPoints");
+      const titleInput = document.getElementById(type === "reward" ? "newRewardTitle" : "newPenaltyTitle");
+      const points = parseInt(ptsInput.value, 10);
+      const title = titleInput.value.trim();
+
+      if (!points || points < 1 || !title) {
+        showToast("기준 점수와 내용을 모두 입력해 주세요.");
+        return;
+      }
+
+      const item = { id: "ms_" + Date.now(), points, title };
+      if (type === "reward") appState.rewardMilestones.push(item);
+      else appState.penaltyMilestones.push(item);
+
+      ptsInput.value = "";
+      titleInput.value = "";
+      saveState();
+      showToast("새 단계가 추가되었습니다.");
+    }
+
+    function removeMilestone(type, id) {
+      if (type === "reward") {
+        appState.rewardMilestones = appState.rewardMilestones.filter(m => m.id !== id);
+      } else {
+        appState.penaltyMilestones = appState.penaltyMilestones.filter(m => m.id !== id);
+      }
+      saveState();
+    }
+
+    function addReason(type) {
+      const input = document.getElementById(type === "reward" ? "newRewardReason" : "newPenaltyReason");
+      const val = input.value.trim();
+      if (!val) return;
+      if (type === "reward") appState.rewardReasons.push(val);
+      else appState.penaltyReasons.push(val);
+      input.value = "";
+      saveState();
+    }
+
+    function removeReason(type, index) {
+      if (type === "reward") appState.rewardReasons.splice(index, 1);
+      else appState.penaltyReasons.splice(index, 1);
+      saveState();
+    }
+
+    function resetAllScoresOnly() {
+      appState.students.forEach(s => {
+        s.reward = 0;
+        s.penalty = 0;
+      });
+      saveState();
+      showToast("모든 학생의 상벌점이 0점으로 초기화되었습니다.");
+    }
+
+    // 토스트 메시지
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.classList.remove("opacity-0");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add("opacity-0");
+      }, 2400);
+    }
+  </script>
 </body>
 </html>
